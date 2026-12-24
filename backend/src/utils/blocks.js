@@ -421,8 +421,8 @@ function sanitizeBlocks(raw) {
         break;
       }
       case 'review_banner': {
-        out.width = ['full', 'half'].includes(b.width) ? b.width : 'full';
         const out = { type: 'review_banner' };
+        out.width = ['full', 'half'].includes(b.width) ? b.width : 'full';
         out.title = String(b.title || '')
           .slice(0, 200)
           .trim();

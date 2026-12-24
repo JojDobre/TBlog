@@ -516,10 +516,6 @@ router.post('/', async (req, res, next) => {
       const f = await db('tags').whereIn('id', tagIds).pluck('id');
       if (f.length !== tagIds.length) return renderAgain({ tag_ids: 'Niektorý tag neexistuje.' });
     }
-    // Ranking entries (ak boli zadané — pri create typicky nie)
-    if (req.body.ranking_entries) {
-      await saveArticleRankings(trx, id, req.body);
-    }
 
     const now = new Date();
     const publishedAt = req.body.published_at
@@ -564,6 +560,8 @@ router.post('/', async (req, res, next) => {
         ogImageMediaId: value.og_image_media_id,
         blocks: cleanBlocks,
       });
+      // Nič nerobí, ak formulár neposlal ranking_json
+      await saveArticleRankings(trx, articleId, req.body);
       await syncRelatedArticles(trx, articleId, relatedIds);
     });
 
