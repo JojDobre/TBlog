@@ -909,7 +909,7 @@ router.post('/:id/autosave', async (req, res) => {
 
     let finalSlug = value.slug || existing.slug;
     if (finalSlug !== existing.slug) {
-      finalSlug = await ensureUniqueSlug(finalSlug, id);
+      finalSlug = await articles.ensureUniqueArticleSlug(db, finalSlug, id);
     }
 
     const publishedAt = req.body.published_at
