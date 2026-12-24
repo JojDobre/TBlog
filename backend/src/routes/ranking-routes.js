@@ -14,8 +14,10 @@ const express = require('express');
 const db = require('../db');
 const log = require('../logger');
 const bannerLoader = require('../utils/banner-loader');
-const config = require('../../../config');
 const seo = require('../utils/seo');
+const siteSettings = require('../utils/settings');
+const { redirectOldSlug } = require('../utils/slug-redirects');
+const { loadOffers, formatPrice } = require('../integrations/affiliate-feeds');
 
 const router = express.Router();
 
@@ -56,6 +58,8 @@ async function loadRankingItems(rankingId, ranking) {
     }
   }
 
+  const offers = await loadOffers(items.map((i) => i.ean));
+
   // Nájdi price kritérium (ak existuje)
   const priceCriterion = criteria.find((c) => c.field_type === 'price');
   const dateCriterion = criteria.find((c) => c.field_type === 'date');
@@ -85,6 +89,12 @@ async function loadRankingItems(rankingId, ranking) {
       }
     } else {
       item.price = '';
+    }
+    // Aktuálna cena z feedu obchodu má prednosť pred ručne zadanou
+    const offer = item.ean ? (offers.get(item.ean) || [])[0] : null;
+    if (offer) {
+      item.price = formatPrice(offer);
+      if (!item.url) item.url = offer.url;
     }
     if (dateCriterion) {
       const dateVal = item.values.find((v) => Number(v.criterion_id) === dateCriterion.id);
@@ -260,7 +270,7 @@ router.get('/rebricky', async (req, res, next) => {
 
     const rankingGroups = [];
     for (const r of rankings) {
-      const { items, criteria, groupData } = await loadRankingItems(r.id, r);
+      const { items, criteria } = await loadRankingItems(r.id, r);
       const top3 = items.slice(0, 3);
 
       let category = '';
@@ -299,7 +309,9 @@ router.get('/rebricky', async (req, res, next) => {
     res.render('ranking/index', {
       title: 'Rebríčky',
       currentPath: '/rebricky',
-      description: 'Aktuálne rebríčky a porovnania produktov na ' + config.app.name + '.',
+      description: 'Aktuálne rebríčky a porovnania produktov na ' +
+        siteSettings.siteName(await siteSettings.load()) +
+        '.',
       ...seo.buildListingSeo(req, '/rebricky'),
       jsonLd: seo.breadcrumbJsonLd(seo.getBaseUrl(req), [
         { name: 'Domov', path: '/' },
@@ -324,7 +336,7 @@ router.get('/rebricky/:slug', async (req, res, next) => {
       .where('slug', req.params.slug)
       .where('status', 'active')
       .first();
-    if (!ranking) return next();
+    if (!ranking) return redirectOldSlug(req, res, next, 'ranking', req.params.slug);
 
     const { items, criteria, groupData } = await loadRankingItems(ranking.id, ranking);
 
@@ -406,7 +418,7 @@ router.get('/rebricky/:slug/tabulka', async (req, res, next) => {
       .where('slug', req.params.slug)
       .where('status', 'active')
       .first();
-    if (!ranking) return next();
+    if (!ranking) return redirectOldSlug(req, res, next, 'ranking', req.params.slug);
 
     const { items, criteria, groupData } = await loadRankingItems(ranking.id, ranking);
 

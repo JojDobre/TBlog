@@ -18,6 +18,8 @@
 // Singleton: jsdom window + DOMPurify sa vytvoria raz pri načítaní modulu.
 const { JSDOM } = require('jsdom');
 const createDOMPurify = require('dompurify');
+const { normalizeEan } = require('./ean');
+const { safeExternalUrl } = require('./url');
 const DOMPurify = createDOMPurify(new JSDOM('').window);
 
 // Externé odkazy automaticky dostanú target="_blank" + rel="noopener".
@@ -1378,11 +1380,10 @@ function sanitizeBlocks(raw) {
             price: String(it.price || '')
               .slice(0, 60)
               .trim(),
-            url: String(it.url || '')
-              .slice(0, 500)
-              .trim(),
+            url: safeExternalUrl(it.url, 1000) || '',
+            ean: normalizeEan(it.ean) || '',
           }))
-          .filter((it) => it.shop);
+          .filter((it) => it.shop || it.ean);
         if (!items.length) return;
         blocks.push({
           type: 'rvx_buy',

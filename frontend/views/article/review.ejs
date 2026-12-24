@@ -84,7 +84,9 @@
 
       <!-- Article body -->
       <div class="article-content">
-        <%- contentHtml %>
+        <%- siteSettings.ads_article_top || '' %>
+          <%- contentHtml %>
+          <%- siteSettings.ads_article_bottom || '' %>
       </div>
 
       <!-- Tags -->

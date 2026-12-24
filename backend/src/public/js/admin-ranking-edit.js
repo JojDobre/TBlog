@@ -303,6 +303,7 @@
       modal.querySelector('#edit-override-score').value = d.overrideScore || '';
       modal.querySelector('#edit-cover-media').value = d.coverMedia || '';
       modal.querySelector('#edit-custom-url').value = d.customUrl || '';
+      modal.querySelector('#edit-ean').value = d.ean || '';
 
       // Criterion values from data attributes
       modal.querySelectorAll('[data-edit-crit]').forEach((input) => {
@@ -329,8 +330,12 @@
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: fd.toString(),
       });
-      if (resp.ok) location.reload();
-      else alert('Chyba pri ukladaní.');
+      if (!resp.ok) {
+        alert('Chyba pri ukladaní.');
+        return;
+      }
+      if (window.bzSaveItemOptions) await window.bzSaveItemOptions(itemId);
+      location.reload();
     } catch (err) {
       alert('Sieťová chyba.');
     }

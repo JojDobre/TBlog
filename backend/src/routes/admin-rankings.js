@@ -23,6 +23,7 @@
 const express = require('express');
 const db = require('../db');
 const log = require('../logger');
+const { recordSlugChange } = require('../utils/slug-redirects');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { generateToken } = require('../middleware/csrf');
 
@@ -437,6 +438,7 @@ router.post('/:id', async (req, res, next) => {
         methodology: value.methodology,
       });
 
+    await recordSlugChange('ranking', id, existing.slug, finalSlug);
     log.info('ranking updated', { id, slug: finalSlug, userId: req.user.id });
     res.redirect(`/admin/rankings/${id}/edit?updated=1`);
   } catch (err) {

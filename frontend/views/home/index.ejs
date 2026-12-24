@@ -521,7 +521,7 @@
       <!-- ============================================================
            5. NEWSLETTER CTA — placeholder
            ============================================================ -->
-      <section class="newsletter-section">
+      <section class="newsletter-section" id="newsletter">
         <div class="newsletter-mesh"></div>
         <div class="newsletter-content">
           <span class="eyebrow">Newsletter · Každý piatok</span>
@@ -534,8 +534,9 @@
               <circle cx="12" cy="8" r="4" />
               <path d="M4 21a8 8 0 0 1 16 0" />
             </svg>
-            <input type="email" placeholder="tvoj@email.sk" style="font-size:15px;">
+            <input type="email" aria-label="E-mail" placeholder="tvoj@email.sk" style="font-size:15px;">
           </div>
+          <%- include('../partials/turnstile') %>
           <button class="btn btn-accent btn-lg" style="justify-content:center; width:100%;">
             Prihlásiť sa
             <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">

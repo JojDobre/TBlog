@@ -143,51 +143,6 @@ document.addEventListener('click', function (e) {
   }
 });
 
-// ---- Bookmark button (localStorage) ----
-var BOOKMARKS_KEY = 'bz_bookmarks';
-
-function getBookmarks() {
-  try {
-    return JSON.parse(localStorage.getItem(BOOKMARKS_KEY) || '[]');
-  } catch (e) {
-    return [];
-  }
-}
-
-function isBookmarked(url) {
-  return getBookmarks().some(function (b) {
-    return b.url === url;
-  });
-}
-
-function toggleBookmark(url, title) {
-  var bookmarks = getBookmarks();
-  var idx = bookmarks.findIndex(function (b) {
-    return b.url === url;
-  });
-  if (idx > -1) {
-    bookmarks.splice(idx, 1);
-  } else {
-    bookmarks.unshift({ url: url, title: title, saved_at: new Date().toISOString() });
-    if (bookmarks.length > 100) bookmarks = bookmarks.slice(0, 100);
-  }
-  localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(bookmarks));
-  return idx === -1; // true = saved, false = removed
-}
-
-function updateBookmarkBtn(btn, saved) {
-  var svg = btn.querySelector('svg');
-  if (saved) {
-    btn.classList.add('btn-bookmarked');
-    if (svg) svg.setAttribute('fill', 'currentColor');
-    btn.lastChild.textContent = ' Uložené';
-  } else {
-    btn.classList.remove('btn-bookmarked');
-    if (svg) svg.setAttribute('fill', 'none');
-    btn.lastChild.textContent = ' Uložiť';
-  }
-}
-
 // ---- Bookmark (localStorage + DB pre prihlásených) ----
 var BOOKMARKS_KEY = 'bz_bookmarks';
 var isLoggedIn = !!document.querySelector('[data-notif-bell]');

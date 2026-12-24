@@ -215,7 +215,7 @@
                         <i class="bi bi-list-check"></i>
                       </button>
                       <% } %>
-                      <button type="button" class="bz-art-btn bz-art-btn-sm btn-edit-criterion" title="Upraviť" data-criterion='<%- JSON.stringify(c) %>'>
+                      <button type="button" class="bz-art-btn bz-art-btn-sm btn-edit-criterion" title="Upraviť" data-criterion="<%= JSON.stringify(c) %>">
                         <i class="bi bi-pencil"></i>
                       </button>
                       <button type="button" class="bz-art-btn bz-art-btn-sm bz-art-btn-danger btn-delete-criterion" title="Zmazať" data-id="<%= c.id %>" data-name="<%= c.name %>">
@@ -289,6 +289,10 @@
                   <div style="margin-bottom:14px">
                     <label class="bz-art-field-label">Odkaz na produkt</label>
                     <input type="url" class="form-control form-control-sm" name="custom_url" maxlength="500" placeholder="https://www.heureka.sk/...">
+                  </div>
+                  <div style="margin-bottom:14px">
+                    <label class="bz-art-field-label">EAN</label>
+                    <input type="text" class="form-control form-control-sm" name="ean" maxlength="20" inputmode="numeric" placeholder="cena sa načíta z feedu obchodu">
                   </div>
                 </div>
 
@@ -397,7 +401,7 @@
                   <td>
                     <div class="bz-art-row-actions">
                       <button type="button" class="bz-art-btn bz-art-btn-sm btn-edit-item" title="Upraviť" data-item-id="<%= item.id %>" data-custom-name="<%= item.custom_name || '' %>" data-custom-brand="<%= item.custom_brand || '' %>" data-override-score="<%= item.override_score != null ? item.override_score : '' %>" data-cover-media="<%= item.cover_media_id || '' %>"
-                                data-custom-url="<%= item.custom_url || '' %>" <% criteria.forEach(c => {
+                                data-custom-url="<%= item.custom_url || '' %>" data-ean="<%= item.ean || '' %>" <% criteria.forEach(c => {
                                   const val = item.values.find(v => Number(v.criterion_id) === c.id);
                                   const numVal = val && val.value_decimal != null ? Number(val.value_decimal) : '';
                                   const txtVal = val && val.value_text ? val.value_text : '';
@@ -446,6 +450,10 @@
                   <div style="margin-bottom:14px">
                     <label class="bz-art-field-label">Odkaz na produkt</label>
                     <input type="url" class="form-control form-control-sm" id="edit-custom-url" name="custom_url" maxlength="500" placeholder="https://www.heureka.sk/...">
+                  </div>
+                  <div style="margin-bottom:14px">
+                    <label class="bz-art-field-label">EAN</label>
+                    <input type="text" class="form-control form-control-sm" id="edit-ean" name="ean" maxlength="20" inputmode="numeric" placeholder="cena sa načíta z feedu obchodu">
                   </div>
                   <div style="margin-bottom:14px">
                     <label class="bz-art-field-label">Fotka produktu</label>

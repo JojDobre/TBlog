@@ -79,19 +79,20 @@
     selectedDiv.innerHTML =
       '<div class="alert alert-info py-2 mb-0 d-flex align-items-center justify-content-between">' +
       '<span><i class="bi bi-file-earmark-text me-2"></i><strong>' + escHtml(title) + '</strong> (#' + id + ')</span>' +
-      '<button type="button" class="btn btn-sm btn-outline-danger" onclick="clearSelectedArticle()">×</button>' +
+      '<button type="button" class="btn btn-sm btn-outline-danger" data-clear-article aria-label="Zrušiť výber">×</button>' +
       '</div>';
+    selectedDiv.querySelector('[data-clear-article]').addEventListener('click', clearSelectedArticle);
     searchInput.value = '';
     resultsDiv.style.display = 'none';
     // Skry custom fields
     document.getElementById('custom-product-fields').style.display = 'none';
   }
 
-  window.clearSelectedArticle = function () {
+  function clearSelectedArticle() {
     hiddenArticleId.value = '';
     selectedDiv.innerHTML = '';
     document.getElementById('custom-product-fields').style.display = 'block';
-  };
+  }
 
   // Prepínanie: článok vs. vlastný produkt
   const tabArticle = document.getElementById('tab-item-article');

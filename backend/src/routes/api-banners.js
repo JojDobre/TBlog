@@ -2,100 +2,82 @@
  * Banner tracking API  (mounted at /api/banners)
  *
  * POST /track  — zaznamená view alebo click
- * GET  /stats/:id — stats pre admin (JSON)
+ * GET  /stats/:id, /stats-summary, /list — len pre redakciu
  */
 
 'use strict';
 
 const express = require('express');
-const crypto = require('crypto');
 const db = require('../db');
+const cache = require('../utils/cache');
+const log = require('../logger');
+const { hashRequestIp } = require('../utils/ip-hash');
+const { requireRole } = require('../middleware/auth');
+const { trackLimiter } = require('../middleware/rate-limits');
 
 const router = express.Router();
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-function hashIp(ip) {
-  const salt = new Date().toISOString().slice(0, 10);
-  return crypto
-    .createHash('sha256')
-    .update((ip || '') + salt)
-    .digest('hex')
-    .slice(0, 16);
-}
 
 // ---------------------------------------------------------------------------
 // POST /track — fire-and-forget tracking
 // ---------------------------------------------------------------------------
 
+// Ten istý návštevník sa pri jednom banneri počíta najviac raz za tento čas
+const DEDUPE_MS = { view: 60_000, click: 30 * 60_000 };
+
+const isActiveBanner = (id) =>
+  cache.getOrSet(`banner-active:${id}`, 60, async () =>
+    Boolean(await db('banners').where({ id, status: 'active' }).first('id'))
+  );
+
 // '/e' je neutrálny alias — '/track' blokujú adblocky (ERR_BLOCKED_BY_CLIENT)
-router.post(['/track', '/e'], async (req, res) => {
+router.post(['/track', '/e'], trackLimiter, async (req, res) => {
   try {
     const bannerId = Number(req.body.banner_id);
     const eventType = req.body.event_type;
     const pageUrl = String(req.body.page_url || '').slice(0, 500) || null;
     const positionKey = String(req.body.position_key || '').slice(0, 100) || null;
 
-    if (!bannerId || !['view', 'click'].includes(eventType)) {
+    if (!Number.isSafeInteger(bannerId) || bannerId < 1 || !['view', 'click'].includes(eventType)) {
       return res.status(400).json({ error: 'Invalid params' });
     }
 
-    const ipHash = hashIp(req.ip || req.connection.remoteAddress);
-    const ua = String(req.get('user-agent') || '').slice(0, 500) || null;
+    if (!(await isActiveBanner(bannerId))) return res.status(404).json({ error: 'Not found' });
 
-    // Insert event (fire-and-forget)
-    db('banner_events')
-      .insert({
-        banner_id: bannerId,
-        event_type: eventType,
-        page_url: pageUrl,
-        position_key: positionKey,
-        ip_hash: ipHash,
-        user_agent: ua,
-      })
-      .catch(() => {});
+    const ipHash = hashRequestIp(req);
+    const duplicate = await db('banner_events')
+      .where({ banner_id: bannerId, event_type: eventType, ip_hash: ipHash })
+      .where('created_at', '>', new Date(Date.now() - DEDUPE_MS[eventType]))
+      .first('id');
+    if (duplicate) return res.json({ ok: true });
 
-    // Upsert denná agregácia
-    const today = new Date().toISOString().slice(0, 10);
-    const viewInc = eventType === 'view' ? 1 : 0;
-    const clickInc = eventType === 'click' ? 1 : 0;
+    await db('banner_events').insert({
+      banner_id: bannerId,
+      event_type: eventType,
+      page_url: pageUrl,
+      position_key: positionKey,
+      ip_hash: ipHash,
+      user_agent: String(req.get('user-agent') || '').slice(0, 500) || null,
+    });
 
-    const existing = await db('banner_stats_daily')
-      .where({ banner_id: bannerId, day: today })
-      .first();
-
-    if (existing) {
-      await db('banner_stats_daily')
-        .where('id', existing.id)
-        .increment('views', viewInc)
-        .increment('clicks', clickInc);
-    } else {
-      await db('banner_stats_daily')
-        .insert({
-          banner_id: bannerId,
-          day: today,
-          views: viewInc,
-          clicks: clickInc,
-          unique_views: 0,
-          unique_clicks: 0,
-        })
-        .catch(() => {
-          // Race condition — retry as update
-          db('banner_stats_daily')
-            .where({ banner_id: bannerId, day: today })
-            .increment('views', viewInc)
-            .increment('clicks', clickInc)
-            .catch(() => {});
-        });
-    }
+    // Denná agregácia jedným atomickým príkazom
+    const views = eventType === 'view' ? 1 : 0;
+    const clicks = 1 - views;
+    await db.raw(
+      `INSERT INTO banner_stats_daily (banner_id, day, views, clicks, unique_views, unique_clicks)
+       VALUES (?, ?, ?, ?, 0, 0)
+       ON DUPLICATE KEY UPDATE views = views + ?, clicks = clicks + ?`,
+      [bannerId, new Date().toISOString().slice(0, 10), views, clicks, views, clicks]
+    );
 
     res.json({ ok: true });
   } catch (err) {
+    log.warn('banner tracking failed', { err: err.message });
     res.status(500).json({ error: 'tracking failed' });
   }
 });
+
+// Všetko nižšie je len pre redakciu
+router.use(requireRole('admin', 'editor'));
 
 // ---------------------------------------------------------------------------
 // GET /stats/:id — detailné stats pre admin

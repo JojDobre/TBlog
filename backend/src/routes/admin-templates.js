@@ -71,7 +71,7 @@ router.post('/', async (req, res, next) => {
         errors: { blocks_json: 'Neplatný JSON.' },
       });
     }
-    const [id] = await db('article_templates').insert({
+    await db('article_templates').insert({
       name: name.trim(),
       icon: (icon || 'bi-file-earmark-text').trim(),
       type: type || 'article',

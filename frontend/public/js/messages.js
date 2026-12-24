@@ -88,14 +88,12 @@
 
   var msgList = document.getElementById('msg-list');
   if (msgList && !window.__CONV_ID) {
-    var currentPage = 1;
 
     async function loadInbox(page) {
       page = page || 1;
       try {
         var data = await api('GET', '/api/messages/conversations?page=' + page);
         renderInbox(data);
-        currentPage = page;
       } catch (e) {
         msgList.innerHTML = '<div class="msg-empty">Chyba pri načítaní správ.</div>';
       }
@@ -330,8 +328,6 @@
   var convMessages = document.getElementById('conv-messages');
 
   if (convId && convMessages) {
-    var convPage = 1;
-    var convData = null;
 
     async function loadConversation(page) {
       page = page || 1;
@@ -341,8 +337,6 @@
           convMessages.innerHTML = '<div class="msg-empty">' + escapeHtml(data.error) + '</div>';
           return;
         }
-        convData = data;
-        convPage = page;
         renderConversation(data);
       } catch (e) {
         convMessages.innerHTML = '<div class="msg-empty">Chyba pri načítaní.</div>';

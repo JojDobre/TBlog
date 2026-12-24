@@ -144,17 +144,16 @@
         <circle cx="12" cy="8" r="4" />
         <path d="M4 21a8 8 0 0 1 16 0" />
       </svg>
-      <input type="email" placeholder="<%= td.placeholder || 'tvoj@email.sk' %>" style="font-size:15px;">
+      <input type="email" aria-label="E-mail" placeholder="<%= td.placeholder || 'tvoj@email.sk' %>" style="font-size:15px;">
     </div>
+    <%- include('turnstile') %>
     <button class="btn btn-accent btn-lg" style="justify-content:center; width:100%;">
       <%= td.cta_label || 'Prihlásiť sa' %>
       <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
         <path d="M5 12h14M13 5l7 7-7 7" />
       </svg>
     </button>
-    <% if (td.note) { %>
-    <span class="newsletter-note"><%= td.note %></span>
-    <% } %>
+    <span class="newsletter-note" role="status"><%= td.note || '' %></span>
   </div>
 </section>
 

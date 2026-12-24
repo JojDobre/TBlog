@@ -32,12 +32,19 @@ const apiRouter = require('./api');
 const blockRenderer = require('../utils/block-renderer');
 const pageRenderer = require('../utils/page-renderer');
 const bannerLoader = require('../utils/banner-loader');
-const crypto = require('crypto');
 const messagesRouter = require('./messages');
 const newsletterRouter = require('./newsletter');
 const authRouter = require('./auth');
 const profileRouter = require('./profile');
 const healthRouter = require('./health');
+const twoFactorRouter = require('./two-factor');
+const adminFeedsRouter = require('./admin-feeds');
+const { redirectOldSlug } = require('../utils/slug-redirects');
+const siteSettings = require('../utils/settings');
+const turnstile = require('../utils/turnstile');
+const search = require('../utils/search');
+const { applyOffersToBlocks } = require('../integrations/affiliate-feeds');
+const { hashRequestIp } = require('../utils/ip-hash');
 const { apiLimiter } = require('../middleware/rate-limits');
 const rateLimit = require('express-rate-limit');
 const config = require('../../../config');
@@ -45,6 +52,9 @@ const seo = require('../utils/seo');
 const db = require('../db');
 const log = require('../logger');
 const cache = require('../utils/cache');
+
+const DEFAULT_DESCRIPTION =
+  'Nezávislý tech magazín — novinky, recenzie a rebríčky zo sveta technológií.';
 
 const router = express.Router();
 
@@ -62,7 +72,9 @@ router.use('/admin/users', adminUsersRouter);
 router.use('/admin/banners', adminBannersRouter);
 router.use('/admin/templates', adminTemplatesRouter);
 router.use('/admin/newsletter', adminNewsletterRouter);
+router.use('/admin/feeds', adminFeedsRouter);
 router.use('/admin', adminRouter);
+router.use('/api', apiLimiter);
 router.use('/api/messages', apiMessagesRouter);
 router.use('/api/notifications', apiNotificationsRouter);
 router.use('/api/comments', apiCommentsRouter);
@@ -72,9 +84,12 @@ router.use('/api/pulse', apiBannersRouter);
 router.use('/api/bookmarks', apiBookmarksRouter);
 
 router.use('/health', healthRouter);
+// newsletterRouter má verejné /api/newsletter/*, preto musí byť PRED apiRouter,
+// ktorý celé /api zamyká pre redakciu
+router.use('/', newsletterRouter);
 router.use('/api', apiRouter);
 router.use('/', rankingRoutes);
-router.use('/', newsletterRouter);
+router.use('/', twoFactorRouter);
 router.use('/', authRouter);
 router.use('/', profileRouter);
 router.use('/spravy', messagesRouter);
@@ -95,25 +110,26 @@ router.get('/hladaj', async (req, res, next) => {
     let totalPages = 1;
 
     if (q.length >= 2) {
-      const qb = db('articles')
+      const base = db('articles')
         .leftJoin('users', 'articles.author_id', 'users.id')
         .leftJoin('media as author_media', 'users.avatar_media_id', 'author_media.id')
         .leftJoin('media', 'articles.cover_media_id', 'media.id')
-        .where('articles.status', 'published')
-        .where(function () {
-          this.where('articles.title', 'like', `%${q}%`)
-            .orWhere('articles.excerpt', 'like', `%${q}%`)
-            .orWhere('articles.search_text', 'like', `%${q}%`);
-        });
+        .where('articles.status', 'published');
 
-      if (type === 'article' || type === 'review') qb.where('articles.type', type);
+      if (type === 'article' || type === 'review') base.where('articles.type', type);
 
-      const countRow = await qb.clone().count({ c: '*' }).first();
-      totalResults = Number(countRow.c);
+      // Fulltext hľadá od začiatku slova; ak nič nenájde, skúsime aj stred slova
+      let qb;
+      for (const mode of ['fulltext', 'like']) {
+        qb = search.applySearch(base.clone(), q, mode);
+        const countRow = await qb.clone().count({ c: '*' }).first();
+        totalResults = Number(countRow.c);
+        if (totalResults > 0) break;
+      }
       totalPages = Math.max(1, Math.ceil(totalResults / perPage));
 
-      const rows = await qb
-        .clone()
+      const rows = await search
+        .orderByRelevance(qb.clone(), q)
         .select(
           'articles.id',
           'articles.title',
@@ -128,7 +144,6 @@ router.get('/hladaj', async (req, res, next) => {
           'media.thumbnail_path as cover_thumb',
           'media.medium_path as cover_medium'
         )
-        .orderBy('articles.view_count', 'desc')
         .limit(perPage)
         .offset(offset);
 
@@ -180,17 +195,18 @@ router.get('/hladaj', async (req, res, next) => {
 // ---------------------------------------------------------------------------
 // SHARED: listing helper
 // ---------------------------------------------------------------------------
-const PER_PAGE_PUBLIC = 13;
+// Prvý článok je na listingu veľký, preto +1 k nastaveniu
 
 async function buildListing(queryBuilder, { page, sort, type }) {
+  const perPage = siteSettings.intSetting(await siteSettings.load(), 'articles_per_page', 12) + 1;
   const p = Math.max(1, parseInt(page, 10) || 1);
-  const offset = (p - 1) * PER_PAGE_PUBLIC;
+  const offset = (p - 1) * perPage;
 
   if (type === 'article' || type === 'review') queryBuilder.where('articles.type', type);
 
   const countQ = queryBuilder.clone().count({ c: '*' }).first();
   const total = Number((await countQ).c);
-  const totalPages = Math.max(1, Math.ceil(total / PER_PAGE_PUBLIC));
+  const totalPages = Math.max(1, Math.ceil(total / perPage));
 
   const orderCol = sort === 'popular' ? 'articles.view_count' : 'articles.published_at';
   const rows = await queryBuilder
@@ -214,7 +230,7 @@ async function buildListing(queryBuilder, { page, sort, type }) {
       'media.original_path as cover_full'
     )
     .orderBy(orderCol, 'desc')
-    .limit(PER_PAGE_PUBLIC)
+    .limit(perPage)
     .offset(offset);
 
   // Enrich with tags
@@ -324,7 +340,7 @@ router.get('/kategorie', async (req, res, next) => {
 router.get('/kategorie/:slug', async (req, res, next) => {
   try {
     const cat = await db('categories').where('slug', req.params.slug).first();
-    if (!cat) return next();
+    if (!cat) return redirectOldSlug(req, res, next, 'category', req.params.slug);
 
     const sort = req.query.sort || 'newest';
     const type = req.query.type || null;
@@ -425,7 +441,7 @@ router.get('/rubriky', async (req, res, next) => {
 router.get('/rubrika/:slug', async (req, res, next) => {
   try {
     const rub = await db('rubrics').where('slug', req.params.slug).first();
-    if (!rub) return next();
+    if (!rub) return redirectOldSlug(req, res, next, 'rubric', req.params.slug);
 
     const isRecenzie = rub.slug === 'recenzie';
     const sort = req.query.sort || 'newest';
@@ -543,7 +559,7 @@ router.get('/tagy', async (req, res, next) => {
 router.get('/tag/:slug', async (req, res, next) => {
   try {
     const tag = await db('tags').where('slug', req.params.slug).first();
-    if (!tag) return next();
+    if (!tag) return redirectOldSlug(req, res, next, 'tag', req.params.slug);
 
     const sort = req.query.sort || 'newest';
     const type = req.query.type || null;
@@ -595,6 +611,8 @@ router.get('/tag/:slug', async (req, res, next) => {
 router.get('/clanok/:slug', async (req, res, next) => {
   try {
     const slug = req.params.slug;
+    const isPreview =
+      req.query.preview === '1' && !!req.user && ['admin', 'editor'].includes(req.user.role);
     const banners = await bannerLoader.getBannersForPositions([
       'article_top',
       'article_sidebar',
@@ -609,8 +627,8 @@ router.get('/clanok/:slug', async (req, res, next) => {
       .where('articles.slug', slug)
       .where(function () {
         this.where('articles.status', 'published');
-        // Allow admin preview of drafts
-        if (req.query.preview === '1' && req.user && req.user.role === 'admin') {
+        // Redakcia vidí aj nepublikované články
+        if (isPreview) {
           this.orWhereIn('articles.status', ['draft', 'review', 'scheduled', 'archived']);
         }
       })
@@ -625,10 +643,14 @@ router.get('/clanok/:slug', async (req, res, next) => {
       )
       .first();
 
-    if (!article) return next(); // 404
+    if (!article) return redirectOldSlug(req, res, next, 'article', slug);
 
-    // Increment view count (fire-and-forget)
-    db('articles')
+    const isPublished = article.status === 'published';
+    if (isPublished) res.locals.visit = { articleId: article.id };
+    else res.setHeader('Cache-Control', 'no-store');
+
+    // Increment view count (fire-and-forget); náhľad konceptu sa nepočíta
+    if (isPublished) db('articles')
       .where('id', article.id)
       .increment('view_count', 1)
       .catch(() => {});
@@ -729,7 +751,10 @@ router.get('/clanok/:slug', async (req, res, next) => {
     }
 
     // Render blocks to HTML
-    const contentHtml = blockRenderer.renderBlocks(content, { mediaMap, bannerMap });
+    const contentHtml = blockRenderer.renderBlocks(await applyOffersToBlocks(content), {
+      mediaMap,
+      bannerMap,
+    });
     const toc = blockRenderer.extractToc(content);
 
     // Primary category
@@ -746,8 +771,15 @@ router.get('/clanok/:slug', async (req, res, next) => {
       .where('article_tags.article_id', article.id)
       .select('tags.name', 'tags.slug', 'tags.color');
 
-    // Related articles (manuálne)
-    const relatedArticles = await db('article_related')
+    const settings = await siteSettings.load();
+    const relatedLimit = siteSettings.intSetting(settings, 'auto_related_count', 4, 12);
+
+    // Súvisiace články: ručne vybrané a podľa stratégie článku doplnené automatikou
+    const strategy = article.default_related_strategy || 'both';
+    const relatedArticles = [];
+    if (strategy !== 'auto') {
+      relatedArticles.push(
+        ...(await db('article_related')
       .join('articles as ra', 'article_related.related_article_id', 'ra.id')
       .leftJoin('media as rm', 'ra.cover_media_id', 'rm.id')
       .where('article_related.article_id', article.id)
@@ -763,15 +795,17 @@ router.get('/clanok/:slug', async (req, res, next) => {
         'ra.content as ra_content'
       )
       .orderBy('article_related.display_order', 'asc')
-      .limit(4);
+      .limit(relatedLimit))
+      );
+    }
 
-    // Ak nemá manuálne related, doplň auto podľa typu:
+    // Automatika podľa typu:
     // recenzia → iné recenzie; článok → články z rovnakej rubriky (fallback: kategória)
-    if (relatedArticles.length === 0) {
+    if (strategy !== 'manual' && relatedArticles.length < relatedLimit) {
       const autoQ = db('articles as ra')
         .leftJoin('media as rm', 'ra.cover_media_id', 'rm.id')
         .where('ra.status', 'published')
-        .where('ra.id', '!=', article.id)
+        .whereNotIn('ra.id', [article.id, ...relatedArticles.map((r) => r.id)])
         .select(
           'ra.id',
           'ra.title',
@@ -783,7 +817,7 @@ router.get('/clanok/:slug', async (req, res, next) => {
           'ra.content as ra_content'
         )
         .orderBy('ra.published_at', 'desc')
-        .limit(4);
+        .limit(relatedLimit - relatedArticles.length);
 
       if (article.type === 'review') {
         autoQ.where('ra.type', 'review');
@@ -871,7 +905,7 @@ router.get('/clanok/:slug', async (req, res, next) => {
     const viewTemplate = article.type === 'review' ? 'article/review' : 'article/show';
 
     // JSON-LD
-    const baseUrl = config.baseUrl || `${req.protocol}://${req.get('host')}`;
+    const baseUrl = seo.getBaseUrl(req);
     const jsonLd = {
       '@context': 'https://schema.org',
       '@type': 'Article',
@@ -884,7 +918,7 @@ router.get('/clanok/:slug', async (req, res, next) => {
       dateModified: new Date(article.updated_at).toISOString(),
       publisher: {
         '@type': 'Organization',
-        name: config.app.name,
+        name: siteSettings.siteName(settings),
         logo: { '@type': 'ImageObject', url: baseUrl + '/img/favicon.svg' },
       },
       url: baseUrl + '/clanok/' + article.slug,
@@ -957,6 +991,7 @@ router.get('/clanok/:slug', async (req, res, next) => {
 
     res.render(viewTemplate, {
       title: article.seo_title || article.title,
+      description: article.seo_description || article.excerpt || '',
       currentPath: '/clanok/' + article.slug,
       article,
       contentHtml,
@@ -971,6 +1006,7 @@ router.get('/clanok/:slug', async (req, res, next) => {
       reviewData,
       jsonLd: productLd ? [jsonLd, breadcrumbLd, productLd] : [jsonLd, breadcrumbLd],
       canonicalUrl,
+      metaRobots: isPublished ? null : 'noindex, nofollow',
       ogType: 'article',
       ogTitle: article.seo_title || article.title,
       ogDescription: article.seo_description || article.excerpt || '',
@@ -1242,14 +1278,6 @@ router.get('/', async (req, res, next) => {
         };
       }
 
-      function estimateReadTime(excerpt) {
-        // Odhad — na reálnej stránke by sa počítalo z content blokov
-        if (!excerpt) return '3 min';
-        const words = excerpt.split(/\s+/).length;
-        const min = Math.max(3, Math.round(words / 40));
-        return min + ' min';
-      }
-
       function formatViews(count) {
         if (!count || count === 0) return '0';
         if (count >= 1000) return (count / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
@@ -1276,18 +1304,23 @@ router.get('/', async (req, res, next) => {
     ]);
 
     const homeBaseUrl = seo.getBaseUrl(req);
+    const settings = await siteSettings.load();
+    const siteTitle = siteSettings.siteName(settings);
+    const socialProfiles = Object.keys(settings)
+      .filter((k) => k.startsWith('social_') && /^https?:\/\//.test(settings[k]))
+      .map((k) => settings[k]);
     const brandAlternates = ['KukniTech', 'Kukni Tech', 'kukni.tech', 'kuknitech'];
     res.render('home/index', {
       title: 'Recenzie, novinky a rebríčky zo sveta technológií',
       currentPath: req.path,
       ...homeData,
-      description: 'Nezávislý tech magazín — novinky, recenzie a rebríčky zo sveta technológií.',
+      description: settings.site_description || DEFAULT_DESCRIPTION,
       canonicalUrl: homeBaseUrl + '/',
       jsonLd: [
         {
           '@context': 'https://schema.org',
           '@type': 'WebSite',
-          name: config.app.name,
+          name: siteTitle,
           alternateName: brandAlternates,
           url: homeBaseUrl + '/',
           potentialAction: {
@@ -1302,10 +1335,11 @@ router.get('/', async (req, res, next) => {
         {
           '@context': 'https://schema.org',
           '@type': 'Organization',
-          name: config.app.name,
+          name: siteTitle,
           alternateName: brandAlternates,
           url: homeBaseUrl + '/',
           logo: homeBaseUrl + '/img/favicon.svg',
+          ...(socialProfiles.length && { sameAs: socialProfiles }),
         },
       ],
       banners: banners,
@@ -1316,8 +1350,9 @@ router.get('/', async (req, res, next) => {
   }
 });
 
-router.get('/dev', (req, res) => {
-  res.render('_dev/welcome', {
+router.get('/dev', (req, res, next) => {
+  if (!config.app.isDev) return next();
+  return res.render('_dev/welcome', {
     title: config.app.name + ' — Debug',
     appName: config.app.name,
     env: config.app.env,
@@ -1326,12 +1361,25 @@ router.get('/dev', (req, res) => {
   });
 });
 
+/** Text do XML: escapuje značky a zahodí znaky, ktoré XML nepovoľuje. */
+function xmlEscape(value) {
+  return (
+    String(value ?? '')
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
+      .replace(
+        /[&<>"']/g,
+        (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]
+      )
+  );
+}
+
 // ---------------------------------------------------------------------------
 // RSS FEED
 // ---------------------------------------------------------------------------
 router.get('/rss', async (req, res, next) => {
   try {
-    const baseUrl = config.baseUrl || `${req.protocol}://${req.get('host')}`;
+    const baseUrl = seo.getBaseUrl(req);
     const articles = await db('articles')
       .leftJoin('users', 'articles.author_id', 'users.id')
       .where('articles.status', 'published')
@@ -1345,24 +1393,28 @@ router.get('/rss', async (req, res, next) => {
       .orderBy('articles.published_at', 'desc')
       .limit(20);
 
+    const siteTitle = siteSettings.siteName(await siteSettings.load());
     let xml = '<?xml version="1.0" encoding="UTF-8"?>\n';
-    xml += '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">\n<channel>\n';
-    xml += `  <title>${config.app.name}</title>\n`;
-    xml += `  <link>${baseUrl}</link>\n`;
-    xml += `  <description>Nezávislý tech magazín</description>\n`;
-    xml += `  <language>sk</language>\n`;
-    xml += `  <atom:link href="${baseUrl}/rss" rel="self" type="application/rss+xml"/>\n`;
+    xml +=
+      '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"' +
+      ' xmlns:dc="http://purl.org/dc/elements/1.1/">\n<channel>\n';
+    xml += `  <title>${xmlEscape(siteTitle)}</title>\n`;
+    xml += `  <link>${xmlEscape(baseUrl)}</link>\n`;
+    xml += '  <description>Nezávislý tech magazín</description>\n';
+    xml += '  <language>sk</language>\n';
+    xml += `  <atom:link href="${xmlEscape(baseUrl)}/rss" rel="self" type="application/rss+xml"/>\n`;
 
     for (const a of articles) {
-      const link = baseUrl + '/clanok/' + a.slug;
-      const pubDate = a.published_at ? new Date(a.published_at).toUTCString() : '';
+      const link = xmlEscape(baseUrl + '/clanok/' + a.slug);
       xml += '  <item>\n';
-      xml += `    <title><![CDATA[${a.title}]]></title>\n`;
+      xml += `    <title>${xmlEscape(a.title)}</title>\n`;
       xml += `    <link>${link}</link>\n`;
       xml += `    <guid>${link}</guid>\n`;
-      if (a.excerpt) xml += `    <description><![CDATA[${a.excerpt}]]></description>\n`;
-      if (a.author_name) xml += `    <author>${a.author_name}</author>\n`;
-      if (pubDate) xml += `    <pubDate>${pubDate}</pubDate>\n`;
+      if (a.excerpt) xml += `    <description>${xmlEscape(a.excerpt)}</description>\n`;
+      if (a.author_name) xml += `    <dc:creator>${xmlEscape(a.author_name)}</dc:creator>\n`;
+      if (a.published_at) {
+        xml += `    <pubDate>${new Date(a.published_at).toUTCString()}</pubDate>\n`;
+      }
       xml += '  </item>\n';
     }
 
@@ -1377,7 +1429,7 @@ router.get('/rss', async (req, res, next) => {
 // ROBOTS.TXT
 // ---------------------------------------------------------------------------
 router.get('/robots.txt', (req, res) => {
-  const baseUrl = config.baseUrl || `${req.protocol}://${req.get('host')}`;
+  const baseUrl = seo.getBaseUrl(req);
   res
     .type('text/plain')
     .send(
@@ -1390,7 +1442,7 @@ router.get('/robots.txt', (req, res) => {
 // ---------------------------------------------------------------------------
 router.get('/sitemap.xml', async (req, res, next) => {
   try {
-    const baseUrl = config.baseUrl || `${req.protocol}://${req.get('host')}`;
+    const baseUrl = seo.getBaseUrl(req);
     const urls = [];
 
     // Homepage
@@ -1460,7 +1512,7 @@ router.get('/sitemap.xml', async (req, res, next) => {
     xml += '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n';
     for (const u of urls) {
       xml += '  <url>\n';
-      xml += '    <loc>' + u.loc + '</loc>\n';
+      xml += '    <loc>' + xmlEscape(u.loc) + '</loc>\n';
       if (u.lastmod) xml += '    <lastmod>' + u.lastmod + '</lastmod>\n';
       if (u.changefreq) xml += '    <changefreq>' + u.changefreq + '</changefreq>\n';
       if (u.priority) xml += '    <priority>' + u.priority + '</priority>\n';
@@ -1481,7 +1533,7 @@ const contactLimiter = rateLimit({
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   handler: (req, res, next) => {
-    return renderStaticPage(req, res, next, 'kontakt', {
+    return renderStaticPage(req, res.status(429), next, 'kontakt', {
       flashError: 'Príliš veľa odoslaní. Skús to znova o hodinu.',
     });
   },
@@ -1512,6 +1564,10 @@ router.post('/kontakt', contactLimiter, async (req, res, next) => {
       });
     }
 
+    if (!(await turnstile.verify(req))) {
+      return renderStaticPage(req, res, next, 'kontakt', { flashError: turnstile.ERROR_MESSAGE });
+    }
+
     // Basic email validation
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return renderStaticPage(req, res, next, 'kontakt', {
@@ -1519,29 +1575,19 @@ router.post('/kontakt', contactLimiter, async (req, res, next) => {
       });
     }
 
-    // IP hash (GDPR)
-    const ip = req.ip || req.connection.remoteAddress || '';
-    const dailySalt = new Date().toISOString().slice(0, 10);
-    const ipHash = crypto
-      .createHash('sha256')
-      .update(ip + dailySalt)
-      .digest('hex');
-
     await db('contact_messages').insert({
       name,
       email,
       subject,
       message,
-      ip_hash: ipHash,
+      ip_hash: hashRequestIp(req),
     });
 
-    // Prepojenie na messaging — ak existuje registrovaný user s týmto emailom
-    const registeredUser = await db('users')
-      .where('email', email)
-      .where('is_banned', false)
-      .first();
+    // Do súkromných správ len pre prihláseného. E-mail vo formulári si môže
+    // ktokoľvek vymyslieť, preto podľa neho účet nikdy nehľadáme.
+    const registeredUser = req.user;
 
-    if (registeredUser) {
+    if (registeredUser && registeredUser.role !== 'admin') {
       // Nájdi admin usera (prvý admin v systéme)
       const admin = await db('users').where('role', 'admin').first();
 
@@ -1584,7 +1630,7 @@ router.post('/kontakt', contactLimiter, async (req, res, next) => {
       }
     }
 
-    log.info('contact form submitted', { email, subject });
+    log.info('contact form submitted', { userId: req.user?.id || null });
 
     return renderStaticPage(req, res, next, 'kontakt', {
       flashSuccess: 'Ďakujeme! Tvoja správa bola odoslaná. Ozveme sa čo najskôr.',
@@ -1649,7 +1695,8 @@ async function renderStaticPage(req, res, next, slug, extras = {}) {
   const pg = await db('pages').where('slug', slug).where('status', 'published').first();
   const banners = await bannerLoader.getBannersForPositions(['page_top']);
 
-  if (!pg) return next(); // 404 fallback
+  if (!pg) return redirectOldSlug(req, res, next, 'page', slug);
+  res.locals.visit = { pageId: pg.id };
 
   let content = [];
   try {
@@ -1686,6 +1733,7 @@ async function renderStaticPage(req, res, next, slug, extras = {}) {
 
   const { html: contentHtml, sections } = pageRenderer.renderPageBlocks(renderContent, {
     mediaMap,
+    turnstileSiteKey: turnstile.isEnabled() ? config.turnstile.siteKey : null,
   });
 
   // Inject CSRF token into contact form
@@ -1704,11 +1752,11 @@ async function renderStaticPage(req, res, next, slug, extras = {}) {
     legalMeta,
     contentHtml: finalHtml,
     sections,
-    baseUrl: config.baseUrl || '',
+    baseUrl: seo.getBaseUrl(req),
     flashSuccess: extras.flashSuccess || null,
     flashError: extras.flashError || null,
     csrfToken,
-    canonicalUrl: (config.baseUrl || '') + '/' + pg.slug,
+    canonicalUrl: seo.getBaseUrl(req) + '/' + pg.slug,
     ogType: 'website',
     banners,
   });

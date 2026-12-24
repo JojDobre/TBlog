@@ -8,6 +8,8 @@
 
 'use strict';
 
+const { safeExternalUrl } = require('./url');
+
 function esc(s) {
   return String(s == null ? '' : s)
     .replace(/&/g, '&amp;')
@@ -1213,8 +1215,13 @@ function renderSingle(b, mediaMap, opts, articleImages) {
       }
       p.push('<div class="rvx-buy">');
       b.items.forEach((it, i) => {
+        if (!it.shop) return; // riadok s EAN, na ktorý zatiaľ nie je ponuka
+        const url = safeExternalUrl(it.url, 1000);
+        const link = url
+          ? `<a href="${esc(url)}" class="btn btn-sm" target="_blank" rel="sponsored noopener">Kúpiť →</a>`
+          : '';
         p.push(
-          `<article class="rvx-buy-row${i === 0 ? ' best' : ''}"><span class="rvx-buy-shop">${esc(it.shop)}</span><span class="rvx-buy-note"></span><span class="rvx-buy-price">${esc(it.price)}</span><a href="${esc(it.url)}" class="btn btn-sm" target="_blank" rel="noopener">Kúpiť →</a></article>`
+          `<article class="rvx-buy-row${i === 0 ? ' best' : ''}"><span class="rvx-buy-shop">${esc(it.shop)}</span><span class="rvx-buy-note"></span><span class="rvx-buy-price">${esc(it.price)}</span>${link}</article>`
         );
       });
       p.push('</div>');

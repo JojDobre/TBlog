@@ -84,7 +84,7 @@ function renderPageBlocks(blocks, opts = {}) {
       continue;
     }
 
-    const html = renderSinglePageBlock(b, mediaMap);
+    const html = renderSinglePageBlock(b, mediaMap, opts.turnstileSiteKey);
     if (html) output.push(html);
   }
 
@@ -92,7 +92,7 @@ function renderPageBlocks(blocks, opts = {}) {
   return { html: output.join('\n'), sections };
 }
 
-function renderSinglePageBlock(b, mediaMap) {
+function renderSinglePageBlock(b, mediaMap, turnstileSiteKey) {
   switch (b.type) {
     case 'paragraph':
       if (!b.text) return '';
@@ -196,6 +196,10 @@ function renderSinglePageBlock(b, mediaMap) {
         '<option>Iné</option>' +
         '</select></label>' +
         '<label><span>Správa</span><textarea class="sp-input" name="message" rows="6" placeholder="Píš tak, ako keby si nám napísal email…" required maxlength="5000"></textarea></label>' +
+        (turnstileSiteKey
+          ? `<div class="cf-turnstile" data-sitekey="${esc(turnstileSiteKey)}" data-theme="auto" data-language="sk"></div>` +
+            '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>'
+          : '') +
         '<div class="sp-form-foot">' +
         `<span class="sp-form-hint">${icon('info', 11)} Odpisujeme do 48 hodín. Cez víkend možno neskôr.</span>` +
         `<button type="submit" class="btn btn-accent">Odoslať ${icon('send', 13)}</button>` +

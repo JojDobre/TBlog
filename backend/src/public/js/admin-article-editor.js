@@ -296,7 +296,7 @@
           type: 'rvx_buy',
           eyebrow: '',
           title: '',
-          items: [{ shop: '', price: '', url: '' }],
+          items: [{ shop: '', price: '', url: '', ean: '' }],
         };
       case 'rvx_faq':
         return { type: 'rvx_faq', eyebrow: '', title: '', items: [{ q: '', a: '' }] };

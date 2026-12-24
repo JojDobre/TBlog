@@ -53,24 +53,26 @@ function validateReportReason(raw) {
 
 /**
  * Naformátuje DB row komentáru pre API response.
- * Skryje obsah ak bol zmazaný adminom.
+ * Skryje obsah zmazaného komentára; ak ho zmazal autor, skryje aj autora.
  */
 function formatComment(row) {
+  const hidden = row.is_deleted_by_admin || row.deleted_at;
   const c = {
     id: row.id,
     article_id: row.article_id,
     parent_id: row.parent_id || null,
-    content: row.is_deleted_by_admin ? null : row.content,
+    content: hidden ? null : row.content,
     is_deleted_by_admin: !!row.is_deleted_by_admin,
+    is_deleted: !!row.deleted_at,
     is_edited: row.updated_at && row.created_at
       ? new Date(row.updated_at).getTime() > new Date(row.created_at).getTime() + 1000
       : false,
     created_at: row.created_at,
     updated_at: row.updated_at,
     user: {
-      id: row.user_id,
-      nickname: row.nickname || '[zmazaný]',
-      avatar_path: row.avatar_path || null,
+      id: row.deleted_at ? null : row.user_id,
+      nickname: (!row.deleted_at && row.nickname) || '[zmazaný]',
+      avatar_path: (!row.deleted_at && row.avatar_path) || null,
     },
     likes_count: Number(row.likes_count) || 0,
     liked_by_me: false, // nastaví sa v route podľa prihláseného usera
@@ -105,6 +107,30 @@ function buildTree(comments) {
 // ---------------------------------------------------------------------------
 // DB helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * Zmaže komentár bez toho, aby zmizli odpovede iných ľudí. Ak nejaké má,
+ * ostane po ňom prázdny „náhrobok“; ten sa odstráni s poslednou odpoveďou.
+ */
+async function deleteOwnComment(db, comment) {
+  await db.transaction(async (trx) => {
+    const reply = await trx('comments').where('parent_id', comment.id).forUpdate().first('id');
+    if (reply) {
+      await trx('comments')
+        .where('id', comment.id)
+        .update({ content: '', deleted_at: new Date() });
+      await trx('comment_likes').where('comment_id', comment.id).del();
+      return;
+    }
+    await trx('comments').where('id', comment.id).del();
+    if (comment.parent_id) {
+      const sibling = await trx('comments').where('parent_id', comment.parent_id).first('id');
+      if (!sibling) {
+        await trx('comments').where('id', comment.parent_id).whereNotNull('deleted_at').del();
+      }
+    }
+  });
+}
 
 /**
  * Načíta komentáre pre článok.
@@ -169,6 +195,7 @@ async function loadComments(db, articleId, opts = {}) {
       'comments.parent_id',
       'comments.content',
       'comments.is_deleted_by_admin',
+      'comments.deleted_at',
       'comments.created_at',
       'comments.updated_at',
       'users.nickname',
@@ -207,4 +234,5 @@ module.exports = {
   formatComment,
   buildTree,
   loadComments,
+  deleteOwnComment,
 };

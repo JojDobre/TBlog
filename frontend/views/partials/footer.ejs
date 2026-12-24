@@ -1,3 +1,9 @@
+<%
+  const footerSocials = [
+    ['facebook', 'Facebook'], ['instagram', 'Instagram'], ['twitter', 'X'], ['youtube', 'YouTube'],
+    ['tiktok', 'TikTok'], ['discord', 'Discord'], ['github', 'GitHub'],
+  ].filter((sc) => typeof siteSettings !== 'undefined' && /^https?:\/\//.test(siteSettings['social_' + sc[0]] || ''));
+%>
 <footer class="footer">
   <div class="container">
     <div class="footer-grid">
@@ -5,7 +11,7 @@
         <div class="footer-brand">
           <div>
             <%- include('logo', { size: 'md' }) %>
-            <div class="footer-tagline"><%= (typeof siteSettings !== 'undefined' && siteSettings.footer_tagline) ? siteSettings.footer_tagline : 'tech bez kompromisu' %></div>
+            <div class="footer-tagline"><%= (typeof siteSettings !== 'undefined' && siteSettings.footer_tagline) ? siteSettings.footer_tagline : ((typeof siteSettings !== 'undefined' && siteSettings.site_tagline) || 'tech bez kompromisu') %></div>
           </div>
         </div>
         <p class="footer-desc">
@@ -15,6 +21,13 @@
           <div class="btn btn-sm"><a href="/newsletter"><strong>Newsletter</strong></a></div>
           <div class="btn btn-sm"><a href="/rss"><strong>RSS</strong></a></div>
         </div>
+        <% if (footerSocials.length) { %>
+        <div class="footer-actions">
+          <% footerSocials.forEach(function (sc) { %>
+          <div class="btn btn-sm"><a href="<%= siteSettings['social_' + sc[0]] %>" target="_blank" rel="noopener me"><%= sc[1] %></a></div>
+          <% }) %>
+        </div>
+        <% } %>
       </div>
       <% var footerSecs = [];
          try { footerSecs = typeof siteSettings !== 'undefined' && siteSettings.footer_sections ? JSON.parse(siteSettings.footer_sections) : []; } catch(e) { footerSecs = []; }
@@ -40,8 +53,13 @@
       <% } %>
     </div>
     <div class="footer-bottom">
-      <span>© <%= new Date().getFullYear() %> <%= appName %> · Všetky práva vyhradené</span>
-      <span>SK · v1.0</span>
+      <span>© <%= new Date().getFullYear() %> <%= appName %> · <%= (typeof siteSettings !== 'undefined' && siteSettings.site_footer_text) || 'Všetky práva vyhradené' %></span>
+      <span class="footer-legal">
+        <% (typeof footerPages !== 'undefined' ? footerPages : []).forEach(function (pg) { %>
+        <a href="/<%= pg.slug %>"><%= pg.title %></a>
+        <% }) %>
+        <button type="button" data-consent-open>Nastavenia cookies</button>
+      </span>
     </div>
   </div>
   <%- include('../partials/cookie-consent') %>

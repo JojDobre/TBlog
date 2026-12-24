@@ -29,8 +29,9 @@
         { href: '/admin/tags',       icon: 'tag',       label: 'Tagy' },
         { href: '/admin/media',      icon: 'image',     label: 'Médiá' },
         { href: '/admin/banners',    icon: 'banner',    label: 'Bannery' },
+        { href: '/admin/feeds',      icon: 'rank',      label: 'Ceny z obchodov' },
         { href: '/admin/templates',    icon: 'sablony',    label: 'Šablóny' },
-        { href: '/admin/navigation',   icon: 'navigation',  label: 'Navigacia' },
+        { href: '/admin/navigation',   icon: 'navigation',  label: 'Navigácia' },
       ],
     },
     {
@@ -138,11 +139,14 @@
       <div class="bz-sidebar-footer-name"><%= displayName %></div>
       <div class="bz-sidebar-footer-role"><%= role %></div>
     </div>
-    <a href="/admin/logout" class="bz-sidebar-footer-link" title="Odhlásiť sa">
+    <form method="POST" action="/admin/logout" style="margin:0">
+      <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
+      <button type="submit" class="bz-sidebar-footer-link" title="Odhlásiť sa" aria-label="Odhlásiť sa" style="background:none; border:0">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
       </svg>
-    </a>
+      </button>
+    </form>
   </div>
   <% } %>
 

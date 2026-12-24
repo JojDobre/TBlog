@@ -1,0 +1,11 @@
+<%# Hlásenia po akcii — očakáva `flash` { success, err } %>
+<% if (flash.success) { %>
+<div class="bz-art-alert bz-art-alert-success" role="status">
+  <i class="bi bi-check-circle-fill"></i> <%= flash.success %>
+</div>
+<% } %>
+<% if (flash.err) { %>
+<div class="bz-art-alert bz-art-alert-error" role="alert">
+  <i class="bi bi-exclamation-triangle-fill"></i> <%= flash.err %>
+</div>
+<% } %>

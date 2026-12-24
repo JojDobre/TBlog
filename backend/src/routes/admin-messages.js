@@ -15,7 +15,6 @@ router.use(requireAuth());
 router.use(requireRole('admin', 'editor'));
 const db = require('../db');
 const log = require('../logger');
-const { generateToken } = require('../middleware/csrf');
 
 // =========================================================================
 // BROADCAST — GET

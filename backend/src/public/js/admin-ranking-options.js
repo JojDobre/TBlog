@@ -304,7 +304,7 @@
     });
     if (!checked.length) body += '&option_ids=';
 
-    fetch('/admin/rankings/' + rankingId + '/items/' + itemId + '/options/' + critId, {
+    return fetch('/admin/rankings/' + rankingId + '/items/' + itemId + '/options/' + critId, {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -403,27 +403,16 @@
     });
   }
 
-  // Save inline options after item save
-  var origSaveEdit = document.getElementById('save-edit-item');
-  if (origSaveEdit) {
-    var origClick = origSaveEdit.onclick;
-    origSaveEdit.addEventListener('click', function () {
-      // Wait for item save, then save options
-      setTimeout(function () {
-        var itemId = document.getElementById('edit-item-id').value;
-        if (!itemId) return;
-        var wraps = document.querySelectorAll('.rgroup-item-checkboxes');
-        var pending = wraps.length;
-        if (!pending) return;
-        wraps.forEach(function (wrap) {
-          var critId = wrap.getAttribute('data-group-crit');
-          saveItemOptions(wrap, itemId, critId, function () {
-            pending--;
-          });
-        });
-      }, 500);
-    });
-  }
+  // Uloženie možností pri úprave položky; volá admin-ranking-edit.js skôr,
+  // než po uložení obnoví stránku
+  window.bzSaveItemOptions = function (itemId) {
+    var wraps = document.querySelectorAll('#editItemModal .rgroup-item-checkboxes');
+    return Promise.all(
+      Array.prototype.map.call(wraps, function (wrap) {
+        return saveItemOptions(wrap, itemId, wrap.getAttribute('data-group-crit'));
+      })
+    );
+  };
 
   function esc(s) {
     return String(s == null ? '' : s)

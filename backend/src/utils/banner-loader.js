@@ -9,6 +9,16 @@
 
 const db = require('../db');
 
+/** Podľa verzie databázy príde JSON stĺpec ako text alebo už ako objekt. */
+function parseTemplateData(value) {
+  if (typeof value !== 'string') return value || {};
+  try {
+    return JSON.parse(value) || {};
+  } catch {
+    return {};
+  }
+}
+
 /**
  * Načíta 1 náhodný aktívny banner pre danú pozíciu.
  *
@@ -37,16 +47,7 @@ async function getRandomBanner(positionKey) {
   // Náhodný výber
   const banner = rows[Math.floor(Math.random() * rows.length)];
 
-  // Parsuj template_data
-  if (banner.template_data) {
-    try {
-      banner._td = JSON.parse(banner.template_data);
-    } catch (e) {
-      banner._td = {};
-    }
-  } else {
-    banner._td = {};
-  }
+  banner._td = parseTemplateData(banner.template_data);
 
   return banner;
 }
@@ -99,15 +100,7 @@ async function getBannersForPositions(positionKeys) {
       result[key] = null;
     } else {
       const banner = list[Math.floor(Math.random() * list.length)];
-      if (banner.template_data) {
-        try {
-          banner._td = JSON.parse(banner.template_data);
-        } catch (e) {
-          banner._td = {};
-        }
-      } else {
-        banner._td = {};
-      }
+      banner._td = parseTemplateData(banner.template_data);
       result[key] = banner;
     }
   }

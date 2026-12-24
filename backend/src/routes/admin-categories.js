@@ -15,6 +15,7 @@ const express = require('express');
 
 const db = require('../db');
 const log = require('../logger');
+const { recordSlugChange } = require('../utils/slug-redirects');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { generateToken } = require('../middleware/csrf');
 const cats = require('../utils/categories');
@@ -287,6 +288,7 @@ router.post('/:id', async (req, res, next) => {
       }
     });
 
+    await recordSlugChange('category', id, existing.slug, finalSlug);
     log.info('category updated', { id, slug: finalSlug, oldPath: existing.path, newPath, userId: req.user.id });
     res.redirect('/admin/categories?updated=1');
   } catch (err) {

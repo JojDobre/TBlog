@@ -97,7 +97,9 @@
           <% if (typeof banners !== 'undefined' && banners.article_top) { %>
           <%- include('../partials/banner-slot', { banner: banners.article_top }) %>
           <% } %>
+          <%- siteSettings.ads_article_top || '' %>
           <%- contentHtml %>
+          <%- siteSettings.ads_article_bottom || '' %>
         </article>
 
         <!-- Sidebar -->

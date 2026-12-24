@@ -22,6 +22,7 @@ const db = require('../db');
 const log = require('../logger');
 const { requireAuth } = require('../middleware/auth');
 const comments = require('../utils/comments');
+const siteSettings = require('../utils/settings');
 const config = require('../../../config');
 
 const router = express.Router();
@@ -54,7 +55,7 @@ function parseId(val) {
  */
 async function findComment(id, res) {
   const row = await db('comments').where('id', id).first();
-  if (!row) {
+  if (!row || row.deleted_at) {
     res.status(404).json({ error: 'Komentár nenájdený.' });
     return null;
   }
@@ -71,7 +72,11 @@ router.get('/:articleId', async (req, res, next) => {
     if (!articleId) return res.status(400).json({ error: 'Neplatné ID článku.' });
 
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-    const perPage = config.defaults.commentsPerPage || 20;
+    const perPage = siteSettings.intSetting(
+      await siteSettings.load(),
+      'comments_per_page',
+      config.defaults.commentsPerPage
+    );
     const userId = req.user ? req.user.id : null;
 
     const result = await comments.loadComments(db, articleId, {
@@ -92,14 +97,6 @@ router.get('/:articleId', async (req, res, next) => {
 
 router.use(requireAuth({ redirectTo: null }));
 
-// Ak requireAuth redirectne (HTML), pre API chceme 401 JSON
-router.use((req, res, next) => {
-  if (!req.user) {
-    return res.status(401).json({ error: 'Pre túto akciu sa musíš prihlásiť.' });
-  }
-  next();
-});
-
 router.use(commentWriteLimiter);
 
 // ---------------------------------------------------------------------------
@@ -115,8 +112,11 @@ router.post('/', async (req, res, next) => {
     const article = await db('articles')
       .where('id', articleId)
       .where('status', 'published')
-      .first('id');
+      .first('id', 'allow_comments');
     if (!article) return res.status(404).json({ error: 'Článok nenájdený.' });
+    if (!article.allow_comments) {
+      return res.status(403).json({ error: 'Komentáre sú pri tomto článku vypnuté.' });
+    }
 
     // Validácia obsahu
     const v = comments.validateContent(req.body.content);
@@ -131,6 +131,8 @@ router.post('/', async (req, res, next) => {
       const parent = await db('comments')
         .where('id', parentId)
         .where('article_id', articleId)
+        .where('is_deleted_by_admin', false)
+        .whereNull('deleted_at')
         .first('id', 'parent_id');
       if (!parent) return res.status(404).json({ error: 'Nadradený komentár nenájdený.' });
 
@@ -239,8 +241,7 @@ router.delete('/:id', async (req, res, next) => {
       return res.status(403).json({ error: 'Môžeš zmazať len vlastný komentár.' });
     }
 
-    // Hard delete — replies sa zmažú cez ON DELETE CASCADE
-    await db('comments').where('id', id).del();
+    await comments.deleteOwnComment(db, comment);
 
     log.info('comment deleted', { id, userId: req.user.id });
     res.json({ ok: true });
@@ -260,6 +261,9 @@ router.post('/:id/like', async (req, res, next) => {
 
     const comment = await findComment(id, res);
     if (!comment) return;
+    if (comment.is_deleted_by_admin) {
+      return res.status(403).json({ error: 'Tento komentár bol odstránený.' });
+    }
 
     // Toggle — existuje? odober. neexistuje? pridaj.
     const existing = await db('comment_likes')
@@ -269,10 +273,11 @@ router.post('/:id/like', async (req, res, next) => {
     if (existing) {
       await db('comment_likes').where({ comment_id: id, user_id: req.user.id }).del();
     } else {
-      await db('comment_likes').insert({
-        comment_id: id,
-        user_id: req.user.id,
-      });
+      // onConflict: dvojklik pošle dve súbežné požiadavky
+      await db('comment_likes')
+        .insert({ comment_id: id, user_id: req.user.id })
+        .onConflict(['comment_id', 'user_id'])
+        .ignore();
     }
 
     // Vráť aktuálny počet likes
@@ -316,6 +321,9 @@ router.post('/:id/report', async (req, res, next) => {
 
     const comment = await findComment(id, res);
     if (!comment) return;
+    if (comment.is_deleted_by_admin) {
+      return res.status(403).json({ error: 'Tento komentár bol odstránený.' });
+    }
 
     // Nemôžeš nahlásiť vlastný komentár
     if (comment.user_id === req.user.id) {

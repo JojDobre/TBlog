@@ -21,6 +21,7 @@
 const db = require('../db');
 const log = require('../logger');
 const { safeExternalUrl } = require('../utils/url');
+const { normalizeEan } = require('../utils/ean');
 
 module.exports = function mountItemRoutes(router) {
   // =========================================================================
@@ -74,6 +75,7 @@ module.exports = function mountItemRoutes(router) {
         custom_brand: customBrand,
         cover_media_id: coverMediaId,
         custom_url: customUrl,
+        ean: normalizeEan(req.body.ean),
         override_score: overrideScore,
         manual_position: nextPos,
         added_at: new Date(),
@@ -131,6 +133,7 @@ module.exports = function mountItemRoutes(router) {
         updates.cover_media_id = req.body.cover_media_id ? Number(req.body.cover_media_id) : null;
       if (req.body.custom_url !== undefined)
         updates.custom_url = safeExternalUrl(req.body.custom_url);
+      if (req.body.ean !== undefined) updates.ean = normalizeEan(req.body.ean);
       if (req.body.override_score !== undefined) {
         updates.override_score =
           req.body.override_score !== '' ? parseFloat(req.body.override_score) : null;

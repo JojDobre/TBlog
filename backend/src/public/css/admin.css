@@ -3383,3 +3383,10 @@
   max-height: 200px;
   overflow-y: auto;
 }
+
+/* AI návrhy v editore článku */
+.bz-ai { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.bz-ai [data-ai-output] { flex-basis: 100%; }
+.bz-ai-row { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-top: 1px solid var(--art-border); }
+.bz-ai-row-body { flex: 1; min-width: 0; }
+.bz-ai-row-body p { margin: 2px 0 0; font-size: 13px; }

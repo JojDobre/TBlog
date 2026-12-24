@@ -434,3 +434,12 @@
   // -----------------------------------------------------------------------
   applyLayout();
 })();
+
+(function () {
+  'use strict';
+  var showAll = document.querySelector('[data-show-all]');
+  if (!showAll) return;
+  showAll.addEventListener('click', function () {
+    document.querySelector('[data-filter=all]').click();
+  });
+})();

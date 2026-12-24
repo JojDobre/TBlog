@@ -333,31 +333,6 @@
   }
 
   /**
-   * Helper: získa blocks pole z hidden inputu.
-   */
-  function getBlocks() {
-    var inp = document.querySelector('[data-content-json]');
-    if (!inp) return [];
-    try {
-      return JSON.parse(inp.value || '[]');
-    } catch (e) {
-      return [];
-    }
-  }
-
-  function syncHidden() {
-    var inp = document.querySelector('[data-content-json]');
-    if (!inp) return;
-    inp.value = JSON.stringify(getBlocks());
-    // Trigger emptyState update
-    var container = document.querySelector('[data-blocks-container]');
-    var emptyState = document.querySelector('[data-empty-state]');
-    if (emptyState && container) {
-      emptyState.style.display = container.children.length === 0 ? '' : 'none';
-    }
-  }
-
-  /**
    * Helper: získa blocks referenčne (priamo z editora).
    * Editor uloží ref na window.__bzEditorBlocks pri inicializácii.
    */

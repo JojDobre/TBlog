@@ -6,9 +6,9 @@
 
 const config = require('../../../config');
 
-/** Absolútna base URL webu (bez trailing slash). */
+/** Absolútna base URL webu (bez lomky na konci) — BASE_URL, inak adresa z požiadavky. */
 function getBaseUrl(req) {
-  return config.baseUrl || `${req.protocol}://${req.get('host')}`;
+  return config.app.baseUrl || `${req.protocol}://${req.get('host')}`;
 }
 
 /**

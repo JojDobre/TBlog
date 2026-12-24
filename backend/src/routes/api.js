@@ -9,6 +9,7 @@
 'use strict';
 
 const express = require('express');
+const { loadArticleRankings } = require('../utils/article-rankings');
 const db = require('../db');
 const { requireAuth, requireRole } = require('../middleware/auth');
 
@@ -75,30 +76,7 @@ router.get('/rankings/:id/criteria', async (req, res, next) => {
 // Rebríčky, v ktorých je článok (s hodnotami)
 router.get('/articles/:id/rankings', async (req, res, next) => {
   try {
-    const articleId = Number(req.params.id);
-    const items = await db('ranking_items')
-      .join('rankings', 'ranking_items.ranking_id', 'rankings.id')
-      .where('ranking_items.article_id', articleId)
-      .select(
-        'ranking_items.id as item_id',
-        'ranking_items.ranking_id',
-        'ranking_items.override_score',
-        'ranking_items.custom_brand',
-        'rankings.name as ranking_name',
-        'rankings.slug as ranking_slug'
-      );
-
-    // Načítaj hodnoty
-    for (const item of items) {
-      const vals = await db('ranking_item_values').where('ranking_item_id', item.item_id);
-      item.values = {};
-      for (const v of vals) {
-        item.values[v.criterion_id] =
-          v.value_decimal !== null ? Number(v.value_decimal) : v.value_text;
-      }
-    }
-
-    res.json({ rankings: items });
+    res.json({ rankings: await loadArticleRankings(Number(req.params.id) || 0) });
   } catch (err) {
     next(err);
   }
