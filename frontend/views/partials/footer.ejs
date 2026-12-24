@@ -18,8 +18,8 @@
           <%= (typeof siteSettings !== 'undefined' && siteSettings.footer_description) ? siteSettings.footer_description : 'Nezávislý tech magazín.' %>
         </p>
         <div class="footer-actions">
-          <div class="btn btn-sm"><a href="/newsletter"><strong>Newsletter</strong></a></div>
-          <div class="btn btn-sm"><a href="/rss"><strong>RSS</strong></a></div>
+          <a class="btn btn-sm" href="/newsletter">Newsletter</a>
+          <a class="btn btn-sm" href="/rss">RSS</a>
         </div>
         <% if (footerSocials.length) { %>
         <div class="footer-actions">

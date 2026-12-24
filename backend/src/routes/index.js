@@ -41,6 +41,7 @@ const twoFactorRouter = require('./two-factor');
 const adminFeedsRouter = require('./admin-feeds');
 const { redirectOldSlug } = require('../utils/slug-redirects');
 const siteSettings = require('../utils/settings');
+const mailer = require('../utils/mailer');
 const turnstile = require('../utils/turnstile');
 const search = require('../utils/search');
 const { applyOffersToBlocks } = require('../integrations/affiliate-feeds');
@@ -55,6 +56,8 @@ const cache = require('../utils/cache');
 
 const DEFAULT_DESCRIPTION =
   'Nezávislý tech magazín — novinky, recenzie a rebríčky zo sveta technológií.';
+
+const { loadReviewScores, ratingFromContent } = require('../utils/ranking-score');
 
 const router = express.Router();
 
@@ -425,7 +428,7 @@ router.get('/rubriky', async (req, res, next) => {
       ]),
       pageTitle: 'Rubriky',
       eyebrow: 'Prehľad',
-      subtitle: 'Obsahové sekcie magazínu.',
+      pageSubtitle: 'Obsahové sekcie magazínu.',
       taxonomyType: 'rubric',
       items: rubs.map((r) => ({
         name: r.name,
@@ -542,7 +545,7 @@ router.get('/tagy', async (req, res, next) => {
       ]),
       pageTitle: 'Tagy',
       eyebrow: 'Prehľad',
-      subtitle: 'Všetky tematické značky.',
+      pageSubtitle: 'Všetky tematické značky.',
       taxonomyType: 'tag',
       items: tags.map((t) => ({
         name: t.name,
@@ -650,10 +653,11 @@ router.get('/clanok/:slug', async (req, res, next) => {
     else res.setHeader('Cache-Control', 'no-store');
 
     // Increment view count (fire-and-forget); náhľad konceptu sa nepočíta
-    if (isPublished) db('articles')
-      .where('id', article.id)
-      .increment('view_count', 1)
-      .catch(() => {});
+    if (isPublished)
+      db('articles')
+        .where('id', article.id)
+        .increment('view_count', 1)
+        .catch(() => {});
 
     // Parse content
     let content = [];
@@ -747,6 +751,7 @@ router.get('/clanok/:slug', async (req, res, next) => {
         .leftJoin('media', 'banners.image_media_id', 'media.id')
         .whereIn('banners.id', [...new Set(bannerBlockIds)])
         .select('banners.*', 'media.thumbnail_path', 'media.original_path');
+      await bannerLoader.prepareBanners(bannerRows);
       bannerMap = new Map(bannerRows.map((r) => [r.id, r]));
     }
 
@@ -780,22 +785,22 @@ router.get('/clanok/:slug', async (req, res, next) => {
     if (strategy !== 'auto') {
       relatedArticles.push(
         ...(await db('article_related')
-      .join('articles as ra', 'article_related.related_article_id', 'ra.id')
-      .leftJoin('media as rm', 'ra.cover_media_id', 'rm.id')
-      .where('article_related.article_id', article.id)
-      .where('ra.status', 'published')
-      .select(
-        'ra.id',
-        'ra.title',
-        'ra.slug',
-        'ra.published_at',
-        'ra.view_count',
-        'rm.thumbnail_path as cover_thumb',
-        'rm.medium_path as cover_medium',
-        'ra.content as ra_content'
-      )
-      .orderBy('article_related.display_order', 'asc')
-      .limit(relatedLimit))
+          .join('articles as ra', 'article_related.related_article_id', 'ra.id')
+          .leftJoin('media as rm', 'ra.cover_media_id', 'rm.id')
+          .where('article_related.article_id', article.id)
+          .where('ra.status', 'published')
+          .select(
+            'ra.id',
+            'ra.title',
+            'ra.slug',
+            'ra.published_at',
+            'ra.view_count',
+            'rm.thumbnail_path as cover_thumb',
+            'rm.medium_path as cover_medium',
+            'ra.content as ra_content'
+          )
+          .orderBy('article_related.display_order', 'asc')
+          .limit(relatedLimit))
       );
     }
 
@@ -839,16 +844,7 @@ router.get('/clanok/:slug', async (req, res, next) => {
 
     // Extract review scores for related articles
     relatedArticles.forEach((r) => {
-      r.reviewScore = null;
-      if (r.ra_content) {
-        try {
-          var blocks = typeof r.ra_content === 'string' ? JSON.parse(r.ra_content) : r.ra_content;
-          if (Array.isArray(blocks)) {
-            var ratingBlock = blocks.find((b) => b.type === 'rating' && b.total_score);
-            if (ratingBlock) r.reviewScore = Number(ratingBlock.total_score);
-          }
-        } catch (e) {}
-      }
+      r.reviewScore = ratingFromContent(r.ra_content);
       delete r.ra_content; // don't send full content to template
     });
     // Read time estimate from content
@@ -1198,32 +1194,7 @@ router.get('/', async (req, res, next) => {
           ...featured.filter((a) => a.type === 'review').map((a) => a.id),
         ]),
       ];
-      let reviewScoreMap = new Map();
-      if (reviewIds.length > 0) {
-        const scoreRows = await db('ranking_items as ri')
-          .leftJoin('ranking_item_values as riv', 'riv.ranking_item_id', 'ri.id')
-          .leftJoin('ranking_criteria as rc', 'rc.id', 'riv.criterion_id')
-          .whereIn('ri.article_id', reviewIds)
-          .groupBy('ri.id', 'ri.article_id', 'ri.override_score')
-          .select(
-            'ri.article_id',
-            'ri.override_score',
-            db.raw(
-              "AVG(CASE WHEN rc.field_type != 'price' THEN riv.value_decimal END) as avg_score"
-            )
-          );
-        for (const row of scoreRows) {
-          const score =
-            row.override_score !== null && row.override_score !== undefined
-              ? Number(row.override_score)
-              : row.avg_score !== null
-                ? Math.round(Number(row.avg_score) * 10) / 10
-                : null;
-          if (score !== null && !reviewScoreMap.has(row.article_id)) {
-            reviewScoreMap.set(Number(row.article_id), score);
-          }
-        }
-      }
+      const reviewScoreMap = await loadReviewScores(reviewIds);
 
       // 4. Tagy pre článok (pre bento overlay tag)
       const articleIds = [...new Set([...featured, ...latest, ...trending].map((a) => a.id))];
@@ -1630,6 +1601,14 @@ router.post('/kontakt', contactLimiter, async (req, res, next) => {
       }
     }
 
+    // Kópia na kontaktný e-mail z nastavení; výpadok pošty správu nezahodí
+    const { site_contact_email: contactEmail } = await siteSettings.load();
+    if (contactEmail && mailer.isEnabled()) {
+      mailer
+        .sendContactNotification(contactEmail, { name, email, subject, message })
+        .catch((err) => log.error('contact e-mail failed', { error: err.message }));
+    }
+
     log.info('contact form submitted', { userId: req.user?.id || null });
 
     return renderStaticPage(req, res, next, 'kontakt', {
@@ -1695,7 +1674,12 @@ async function renderStaticPage(req, res, next, slug, extras = {}) {
   const pg = await db('pages').where('slug', slug).where('status', 'published').first();
   const banners = await bannerLoader.getBannersForPositions(['page_top']);
 
-  if (!pg) return redirectOldSlug(req, res, next, 'page', slug);
+  if (!pg) {
+    // /recenzie, /navody… (tak odkazuje predvolené menu) → rubrika s rovnakým slugom
+    const rubric = await db('rubrics').where('slug', slug).first('slug');
+    if (rubric) return res.redirect(301, '/rubrika/' + rubric.slug);
+    return redirectOldSlug(req, res, next, 'page', slug);
+  }
   res.locals.visit = { pageId: pg.id };
 
   let content = [];

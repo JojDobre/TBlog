@@ -18,6 +18,7 @@ const seo = require('../utils/seo');
 const siteSettings = require('../utils/settings');
 const { redirectOldSlug } = require('../utils/slug-redirects');
 const { loadOffers, formatPrice } = require('../integrations/affiliate-feeds');
+const { computeItemScore, formatCriterionValue } = require('../utils/ranking-score');
 
 const router = express.Router();
 
@@ -104,21 +105,7 @@ async function loadRankingItems(rankingId, ranking) {
     }
 
     // Skóre
-    if (item.override_score !== null && item.override_score !== undefined) {
-      item.score = Number(item.override_score);
-    } else {
-      const numericVals = item.values
-        .filter((v) => {
-          if (v.value_decimal === null) return false;
-          const criterion = criteria.find((c) => c.id === Number(v.criterion_id));
-          return criterion && criterion.field_type !== 'price';
-        })
-        .map((v) => Number(v.value_decimal));
-      item.score =
-        numericVals.length > 0
-          ? Math.round((numericVals.reduce((a, b) => a + b, 0) / numericVals.length) * 10) / 10
-          : null;
-    }
+    item.score = computeItemScore(item, criteria, item.values);
 
     // Scores array pre frontend (label + val), vynechaj price
     item.scores = criteria
@@ -152,6 +139,7 @@ async function loadRankingItems(rankingId, ranking) {
           label: c.name,
           val: numVal,
           text: val && val.value_text ? val.value_text : null,
+          display: formatCriterionValue(c, val),
           unit: c.unit,
           colorClass: colorClass,
         };
@@ -309,7 +297,8 @@ router.get('/rebricky', async (req, res, next) => {
     res.render('ranking/index', {
       title: 'Rebríčky',
       currentPath: '/rebricky',
-      description: 'Aktuálne rebríčky a porovnania produktov na ' +
+      description:
+        'Aktuálne rebríčky a porovnania produktov na ' +
         siteSettings.siteName(await siteSettings.load()) +
         '.',
       ...seo.buildListingSeo(req, '/rebricky'),
@@ -433,7 +422,7 @@ router.get('/rebricky/:slug/tabulka', async (req, res, next) => {
 
     const scoreLabels = criteria
       .filter((c) => !['price', 'date', 'icon_group', 'info_group'].includes(c.field_type))
-      .map((c) => c.name);
+      .map((c) => ({ name: c.name, unit: c.unit, isNumeric: c.field_type !== 'text' }));
 
     const banners = await bannerLoader.getBannersForPositions(['ranking_top']);
 

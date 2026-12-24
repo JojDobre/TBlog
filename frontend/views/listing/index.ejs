@@ -38,7 +38,7 @@
           <p class="lead" style="max-width:600px;"><%= listingDescription %></p>
           <% } %>
           <div class="listing-header-stats">
-            <span class="listing-stat"><%= totalArticles %> článkov</span>
+            <span class="listing-stat"><%= plural(totalArticles, 'článok', 'články', 'článkov') %></span>
           </div>
         </div>
         <% if (typeof relatedTags !== 'undefined' && relatedTags.length > 0) { %>

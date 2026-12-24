@@ -192,6 +192,7 @@ async function withMail(fn) {
 }
 
 module.exports = {
+  baseUrl: () => origin,
   Client,
   PASSWORD,
   config,

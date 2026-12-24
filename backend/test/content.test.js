@@ -467,3 +467,39 @@ test('záloha obsahuje celú databázu', async () => {
   assert.match(sql, /Testovací článok/);
   assert.equal(fs.statSync(file).mode & 0o077, 0);
 });
+
+test('médium použité v banneri sa nedá zmazať', async () => {
+  const [mediaId] = await db('media').insert({
+    type: 'image',
+    original_path: 'originals/x.jpg',
+    original_filename: 'x.jpg',
+  });
+  const [bannerId] = await db('banners').insert({
+    name: 'm',
+    type: 'image',
+    image_media_id: mediaId,
+  });
+  await admin.post(`/admin/media/${mediaId}/delete`, { form: {} });
+  assert.ok(await db('media').where('id', mediaId).first());
+
+  await db('banners').where('id', bannerId).del();
+  await admin.post(`/admin/media/${mediaId}/delete`, { form: {} });
+  assert.equal(await db('media').where('id', mediaId).first(), undefined);
+});
+
+test('adresy pre roboty nezakladajú session', async () => {
+  for (const url of ['/health', '/robots.txt', '/sitemap.xml', '/rss']) {
+    const res = await fetch(h.baseUrl() + url);
+    assert.equal(res.status, 200, url);
+    assert.equal(res.headers.get('set-cookie'), null, url);
+  }
+});
+
+test('/recenzie vedie na rubriku', async () => {
+  if (!(await db('rubrics').where('slug', 'recenzie').first())) {
+    await db('rubrics').insert({ name: 'Recenzie', slug: 'recenzie' });
+  }
+  const res = await new Client().get('/recenzie');
+  assert.equal(res.status, 301);
+  assert.equal(res.location, '/rubrika/recenzie');
+});

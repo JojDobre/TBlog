@@ -148,6 +148,8 @@
         (c.liked_by_me ? ' cmt-liked' : '') +
         '" data-like="' +
         c.id +
+        '" aria-label="Páči sa mi to" aria-pressed="' +
+        (c.liked_by_me ? 'true' : 'false') +
         '">';
       html +=
         '<svg width="14" height="14" viewBox="0 0 24 24" fill="' +

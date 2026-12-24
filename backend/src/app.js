@@ -50,6 +50,10 @@ const { buildTheme } = require('./utils/theme');
 
 const UPLOADS_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; sandbox";
 
+const STATELESS_PATHS = new Set(['/health', '/robots.txt', '/sitemap.xml', '/rss']);
+const unlessStateless = (middleware) => (req, res, next) =>
+  STATELESS_PATHS.has(req.path) ? next() : middleware(req, res, next);
+
 function createApp() {
   const app = express();
 
@@ -62,6 +66,8 @@ function createApp() {
   app.set('view engine', 'ejs');
   // renderBannerHtml pre banner-slot.ejs — fallback pre šablóny, ktoré partial nepokrýva
   app.locals.renderBannerHtml = require('./utils/block-renderer').renderBannerHtml;
+  app.locals.plural = (n, one, few, many) =>
+    `${n} ${Number(n) === 1 ? one : Number(n) >= 2 && Number(n) <= 4 ? few : many}`;
   app.locals.toDatetimeLocal = require('./utils/time').toDatetimeLocal;
   app.set('views', [config.paths.frontendViews, config.paths.adminViews]);
 
@@ -104,8 +110,8 @@ function createApp() {
   // 7. Cookies
   app.use(cookieParser());
 
-  // 8. Session
-  app.use(buildSession());
+  // 8. Session — strojové adresy ju nepotrebujú, inak každý robot založí riadok v DB
+  app.use(unlessStateless(buildSession()));
 
   // 9. Request logging
   const morganFormat = config.app.isDev ? 'dev' : 'combined';
@@ -126,10 +132,10 @@ function createApp() {
   );
 
   // 10. Auth — načíta usera zo session
-  app.use(attachUser);
+  app.use(unlessStateless(attachUser));
 
   // 11. CSRF token do res.locals (pre formuláre v šablónach)
-  app.use(setCsrfToken);
+  app.use(unlessStateless(setCsrfToken));
 
   // 12. CSRF validácia (POST/PUT/DELETE/PATCH)
   app.use(csrfProtection);

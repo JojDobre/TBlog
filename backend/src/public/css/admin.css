@@ -3390,3 +3390,15 @@
 .bz-ai-row { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-top: 1px solid var(--art-border); }
 .bz-ai-row-body { flex: 1; min-width: 0; }
 .bz-ai-row-body p { margin: 2px 0 0; font-size: 13px; }
+
+/* Komentáre: dlhý text sa zalomí, aby ostalo miesto na článok a akcie */
+.bz-comments-table .bz-art-title-link {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.bz-comments-table {
+  min-width: 860px;
+}
+.bz-comments-table .bz-art-row-actions {
+  flex-wrap: nowrap;
+}

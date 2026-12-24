@@ -1383,14 +1383,7 @@ function renderSingle(b, mediaMap, opts, articleImages) {
 // =========================================================================
 function renderBannerHtml(b) {
   const id = b.id;
-  let td = {};
-  if (b.template_data) {
-    try {
-      td = typeof b.template_data === 'string' ? JSON.parse(b.template_data) : b.template_data;
-    } catch (e) {
-      td = {};
-    }
-  }
+  const td = b._td || {}; // pripraví banner-loader (prepareBanners)
 
   // IMAGE
   if (b.type === 'image' && (b.original_path || b.thumbnail_path)) {
@@ -1422,8 +1415,8 @@ function renderBannerHtml(b) {
         : '') +
       `</div>` +
       `<div class="promo-banner-cta">` +
-      (td.product_media_id
-        ? `<div class="promo-banner-product" style="background-image:url('/uploads/originals/${esc(td.product_media_id)}');background-size:contain;background-position:center;background-repeat:no-repeat"></div>`
+      (td.product_image
+        ? `<div class="promo-banner-product" style="background-image:url('/uploads/${esc(td.product_image)}');background-size:contain;background-position:center;background-repeat:no-repeat"></div>`
         : `<div class="promo-banner-product ph ph-mesh"></div>`) +
       (td.cta_label && td.cta_url
         ? `<a href="${esc(td.cta_url)}" class="btn btn-lg" style="background:oklch(1 0 0);color:oklch(0.18 0.01 240)" target="_blank" rel="noopener">${esc(td.cta_label)}</a>`
@@ -1510,7 +1503,7 @@ function renderBannerHtml(b) {
       `</div><div class="newsletter-form">` +
       `<div class="search" style="min-width:0;height:52px;border-radius:var(--r-lg)">` +
       `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>` +
-      `<input type="email" placeholder="${esc(td.placeholder || 'tvoj@email.sk')}" style="font-size:15px">` +
+      `<input type="email" aria-label="E-mail" placeholder="${esc(td.placeholder || 'tvoj@email.sk')}" style="font-size:15px">` +
       `</div>` +
       `<button class="btn btn-accent btn-lg" style="justify-content:center;width:100%">${esc(td.cta_label || 'Prihlásiť sa')}</button>` +
       (td.note ? `<span class="newsletter-note">${esc(td.note)}</span>` : '') +
@@ -1527,7 +1520,7 @@ function renderBannerHtml(b) {
 
   // TEMPLATE: affiliate-product
   if (b.type === 'template' && b.template_key === 'affiliate-product') {
-    return `<section class="promo-banner promo-affiliate" data-banner-id="${id}"><div style="display:flex;gap:24px;align-items:center;flex-wrap:wrap">${td.product_media_id ? `<div style="width:120px;height:120px;border-radius:var(--r-xl);background:var(--bg-card);display:grid;place-items:center;flex-shrink:0"><img src="/uploads/originals/${esc(td.product_media_id)}" style="max-width:100px;max-height:100px;object-fit:contain" alt=""></div>` : ''}<div style="flex:1;min-width:200px">${td.badge ? `<span class="promo-badge" style="margin-bottom:8px">${esc(td.badge)}</span>` : ''}<h3 style="margin:0 0 8px;font-size:18px">${esc(td.title)}</h3>${td.description ? `<p style="margin:0;font-size:14px;color:var(--text-muted)">${esc(td.description)}</p>` : ''}</div><div style="text-align:right">${td.price ? `<span style="font-family:var(--font-display);font-size:24px;font-weight:800;color:var(--accent)">${esc(td.price)}</span>` : ''}<br>${td.cta_label && td.cta_url ? `<a href="${esc(td.cta_url)}" class="btn btn-sm btn-accent" style="margin-top:8px" target="_blank" rel="noopener">${esc(td.cta_label)}</a>` : ''}</div></div></section>`;
+    return `<section class="promo-banner promo-affiliate" data-banner-id="${id}"><div style="display:flex;gap:24px;align-items:center;flex-wrap:wrap">${td.product_image ? `<div style="width:120px;height:120px;border-radius:var(--r-xl);background:var(--bg-card);display:grid;place-items:center;flex-shrink:0"><img src="/uploads/${esc(td.product_image)}" style="max-width:100px;max-height:100px;object-fit:contain" alt=""></div>` : ''}<div style="flex:1;min-width:200px">${td.badge ? `<span class="promo-badge" style="margin-bottom:8px">${esc(td.badge)}</span>` : ''}<h3 style="margin:0 0 8px;font-size:18px">${esc(td.title)}</h3>${td.description ? `<p style="margin:0;font-size:14px;color:var(--text-muted)">${esc(td.description)}</p>` : ''}</div><div class="promo-offer" style="text-align:right">${td.price ? `<span style="font-family:var(--font-display);font-size:24px;font-weight:800;color:var(--accent)">${esc(td.price)}</span>` : ''}<br>${td.cta_label && td.cta_url ? `<a href="${esc(td.cta_url)}" class="btn btn-sm btn-accent" style="margin-top:8px" target="_blank" rel="noopener">${esc(td.cta_label)}</a>` : ''}</div></div></section>`;
   }
 
   // TEMPLATE: inline-ad
@@ -1574,7 +1567,7 @@ function renderBannerHtml(b) {
 
   // TEMPLATE: deal-promo
   if (b.type === 'template' && b.template_key === 'deal-promo') {
-    return `<section class="promo-banner promo-deal" data-banner-id="${id}" style="border:2px solid var(--accent)"><div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">${td.badge ? `<span style="background:var(--accent);color:var(--accent-fg,oklch(0.18 0.04 155));padding:6px 14px;border-radius:var(--r-full);font-family:var(--font-display);font-size:18px;font-weight:800">${esc(td.badge)}</span>` : ''}<div style="flex:1"><h3 style="margin:0 0 4px;font-size:18px">${esc(td.title)}</h3>${td.description ? `<p style="margin:0;font-size:14px;color:var(--text-muted)">${esc(td.description)}</p>` : ''}</div><div style="text-align:right">${td.original_price ? `<span style="text-decoration:line-through;color:var(--text-subtle);font-size:14px">${esc(td.original_price)}</span>` : ''} ${td.sale_price ? `<span style="font-family:var(--font-display);font-size:28px;font-weight:800;color:var(--accent)">${esc(td.sale_price)}</span>` : ''}<br>${td.cta_label && td.cta_url ? `<a href="${esc(td.cta_url)}" class="btn btn-sm btn-accent" style="margin-top:8px" target="_blank" rel="noopener">${esc(td.cta_label)}</a>` : ''}</div></div></section>`;
+    return `<section class="promo-banner promo-deal" data-banner-id="${id}" style="border:2px solid var(--accent)"><div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">${td.badge ? `<span style="background:var(--accent);color:var(--accent-fg,oklch(0.18 0.04 155));padding:6px 14px;border-radius:var(--r-full);font-family:var(--font-display);font-size:18px;font-weight:800">${esc(td.badge)}</span>` : ''}<div style="flex:1"><h3 style="margin:0 0 4px;font-size:18px">${esc(td.title)}</h3>${td.description ? `<p style="margin:0;font-size:14px;color:var(--text-muted)">${esc(td.description)}</p>` : ''}</div><div class="promo-offer" style="text-align:right">${td.original_price ? `<span style="text-decoration:line-through;color:var(--text-subtle);font-size:14px">${esc(td.original_price)}</span>` : ''} ${td.sale_price ? `<span style="font-family:var(--font-display);font-size:28px;font-weight:800;color:var(--accent)">${esc(td.sale_price)}</span>` : ''}<br>${td.cta_label && td.cta_url ? `<a href="${esc(td.cta_url)}" class="btn btn-sm btn-accent" style="margin-top:8px" target="_blank" rel="noopener">${esc(td.cta_label)}</a>` : ''}</div></div></section>`;
   }
 
   // TEMPLATE: testimonials
@@ -1583,7 +1576,7 @@ function renderBannerHtml(b) {
     if (td.t1_text) ts.push({ text: td.t1_text, author: td.t1_author || '' });
     if (td.t2_text) ts.push({ text: td.t2_text, author: td.t2_author || '' });
     if (td.t3_text) ts.push({ text: td.t3_text, author: td.t3_author || '' });
-    return `<section class="promo-banner promo-testimonials" data-banner-id="${id}">${td.title ? `<h3 style="margin:0 0 20px;text-align:center;font-size:18px">${esc(td.title)}</h3>` : ''}<div style="display:grid;grid-template-columns:repeat(${Math.min(ts.length, 3)},1fr);gap:var(--s-4)">${ts.map((t) => `<blockquote style="margin:0;padding:var(--s-4);background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-xl)"><p style="margin:0 0 8px;font-size:14px;line-height:1.6;font-style:italic">${esc(t.text)}</p>${t.author ? `<cite style="font-size:12px;color:var(--text-subtle);font-style:normal">— ${esc(t.author)}</cite>` : ''}</blockquote>`).join('')}</div></section>`;
+    return `<section class="promo-banner promo-testimonials" data-banner-id="${id}">${td.title ? `<h3 style="margin:0 0 20px;text-align:center;font-size:18px">${esc(td.title)}</h3>` : ''}<div class="promo-testimonials-grid">${ts.map((t) => `<blockquote style="margin:0;padding:var(--s-4);background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-xl)"><p style="margin:0 0 8px;font-size:14px;line-height:1.6;font-style:italic">${esc(t.text)}</p>${t.author ? `<cite style="font-size:12px;color:var(--text-subtle);font-style:normal">— ${esc(t.author)}</cite>` : ''}</blockquote>`).join('')}</div></section>`;
   }
 
   // TEMPLATE: social-share

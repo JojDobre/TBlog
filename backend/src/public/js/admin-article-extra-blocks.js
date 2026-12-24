@@ -398,7 +398,7 @@
     card.className = 'card border-0 shadow-sm mt-4';
     card.setAttribute('data-related-panel-injected', '');
     card.innerHTML =
-      '<div class="card-header bg-white">' +
+      '<div class="card-header">' +
       '<h3 class="h6 mb-0"><i class="bi bi-link-45deg me-1"></i>Súvisiace články</h3>' +
       '</div>' +
       '<div class="card-body">' +

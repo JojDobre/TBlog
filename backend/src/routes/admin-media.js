@@ -13,6 +13,8 @@ const config = require('../../../config');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { validateRequest } = require('../middleware/csrf');
 
+const { countMediaUsages } = require('../utils/media-usages');
+
 const router = express.Router();
 
 router.use(requireAuth());
@@ -36,22 +38,12 @@ const upload = multer({
   },
 });
 
-function multerErrorMessage(err) {
-  if (!err) return null;
-  if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') {
-    return `Naraz môžeš nahrať maximálne ${MAX_FILES_PER_UPLOAD} súborov.`;
-  }
-  if (err.code === 'LIMIT_FILE_SIZE') {
-    const mb = Math.floor(config.uploads.image.maxSizeBytes / (1024 * 1024));
-    return `Súbor je príliš veľký (max ${mb} MB).`;
-  }
-  return err.message || 'Nahrávanie zlyhalo.';
-}
-
 // GET /
 router.get('/', async (req, res, next) => {
   try {
-    const q = String(req.query.q || '').trim().slice(0, 100);
+    const q = String(req.query.q || '')
+      .trim()
+      .slice(0, 100);
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
     const offset = (page - 1) * PER_PAGE;
 
@@ -65,28 +57,33 @@ router.get('/', async (req, res, next) => {
 
     const [{ total }, items] = await Promise.all([
       baseQuery.clone().count({ total: '*' }).first(),
-      baseQuery.clone()
+      baseQuery
+        .clone()
         .leftJoin('users', 'media.uploader_id', 'users.id')
         .select('media.*', 'users.nickname as uploader_nickname')
         .orderBy('media.created_at', 'desc')
-        .limit(PER_PAGE).offset(offset),
+        .limit(PER_PAGE)
+        .offset(offset),
     ]);
 
     const totalCount = Number(total) || 0;
     const totalPages = Math.max(1, Math.ceil(totalCount / PER_PAGE));
 
-    const ids = items.map((i) => i.id);
-    let usageCounts = {};
-    if (ids.length > 0) {
-      const rows = await db('media_usages')
-        .whereIn('media_id', ids).select('media_id').count({ c: '*' }).groupBy('media_id');
-      usageCounts = Object.fromEntries(rows.map((r) => [r.media_id, Number(r.c)]));
-    }
-    items.forEach((i) => { i.usage_count = usageCounts[i.id] || 0; });
+    const usageCounts = await countMediaUsages(
+      db,
+      items.map((i) => i.id)
+    );
+    items.forEach((i) => {
+      i.usage_count = usageCounts.get(Number(i.id)) || 0;
+    });
 
     res.render('admin/media/index', {
       title: 'Médiá',
-      items, q, page, totalPages, totalCount,
+      items,
+      q,
+      page,
+      totalPages,
+      totalCount,
       flash: {
         uploadedCount: parseInt(req.query.uploaded, 10) || 0,
         deleted: req.query.deleted === '1',
@@ -96,16 +93,19 @@ router.get('/', async (req, res, next) => {
       maxSizeMb: Math.floor(config.uploads.image.maxSizeBytes / (1024 * 1024)),
       maxFiles: MAX_FILES_PER_UPLOAD,
     });
-  } catch (err) { next(err); }
+  } catch (err) {
+    next(err);
+  }
 });
 
 // POST /upload — multi-file s lepšou error handling
-router.post('/upload',
+router.post(
+  '/upload',
   (req, res, next) => {
     upload.array('files', MAX_FILES_PER_UPLOAD)(req, res, (err) => {
       if (err) {
         log.warn('media upload multer error', { code: err.code, msg: err.message });
-        return res.redirect('/admin/media?err=' + encodeURIComponent(multerErrorMessage(err)));
+        return res.redirect('/admin/media?err=' + encodeURIComponent(media.uploadErrorMessage(err)));
       }
       next();
     });
@@ -161,11 +161,14 @@ router.get('/:id/edit', async (req, res, next) => {
     const item = await db('media')
       .leftJoin('users', 'media.uploader_id', 'users.id')
       .select('media.*', 'users.nickname as uploader_nickname')
-      .where('media.id', id).first();
+      .where('media.id', id)
+      .first();
 
     if (!item) return res.redirect('/admin/media');
     res.render('admin/media/edit', { title: 'Úprava média', item, error: null });
-  } catch (err) { next(err); }
+  } catch (err) {
+    next(err);
+  }
 });
 
 router.post('/:id/edit', async (req, res, next) => {
@@ -174,12 +177,16 @@ router.post('/:id/edit', async (req, res, next) => {
     if (!Number.isFinite(id)) return res.redirect('/admin/media');
 
     const { alt_text = '', caption = '' } = req.body;
-    await db('media').where('id', id).update({
-      alt_text: String(alt_text).trim().slice(0, 255) || null,
-      caption: String(caption).trim().slice(0, 1000) || null,
-    });
+    await db('media')
+      .where('id', id)
+      .update({
+        alt_text: String(alt_text).trim().slice(0, 255) || null,
+        caption: String(caption).trim().slice(0, 1000) || null,
+      });
     res.redirect('/admin/media?saved=1');
-  } catch (err) { next(err); }
+  } catch (err) {
+    next(err);
+  }
 });
 
 router.post('/:id/delete', async (req, res, next) => {
@@ -187,17 +194,8 @@ router.post('/:id/delete', async (req, res, next) => {
     const id = parseInt(req.params.id, 10);
     if (!Number.isFinite(id)) return res.redirect('/admin/media');
 
-    const u = await db('media_usages').where('media_id', id).count({ c: '*' }).first();
-    if (Number(u.c) > 0) {
-      return res.redirect('/admin/media?err=' + encodeURIComponent('Médium sa používa.'));
-    }
-
-    const [au, ca, og] = await Promise.all([
-      db('users').where('avatar_media_id', id).count({ c: '*' }).first(),
-      db('articles').where('cover_media_id', id).count({ c: '*' }).first(),
-      db('articles').where('og_image_media_id', id).count({ c: '*' }).first(),
-    ]);
-    if (Number(au.c) + Number(ca.c) + Number(og.c) > 0) {
+    const usage = await countMediaUsages(db, [id], { deep: true });
+    if (usage.get(id) > 0) {
       return res.redirect('/admin/media?err=' + encodeURIComponent('Médium sa používa.'));
     }
 
@@ -207,7 +205,9 @@ router.post('/:id/delete', async (req, res, next) => {
     await media.deleteMediaFiles(m);
     await db('media').where('id', id).del();
     res.redirect('/admin/media?deleted=1');
-  } catch (err) { next(err); }
+  } catch (err) {
+    next(err);
+  }
 });
 
 module.exports = router;

@@ -122,6 +122,21 @@ async function sendNewsletterConfirmation(email, url) {
   });
 }
 
+/** Upozornenie redakcii na správu z kontaktného formulára. */
+async function sendContactNotification(to, { name, email, subject, message }) {
+  await send({
+    to,
+    subject: `Správa z webu: ${subject || name}`.replace(/[\r\n]+/g, ' ').slice(0, 200),
+    text: `Od: ${name} <${email}>\nPredmet: ${subject || '—'}\n\n${message}`,
+    html: layout({
+      title: subject || 'Správa z kontaktného formulára',
+      bodyHtml:
+        `<p><strong>${escapeHtml(name)}</strong> &lt;${escapeHtml(email)}&gt;</p>` +
+        `<p style="white-space:pre-wrap">${escapeHtml(message)}</p>`,
+    }),
+  });
+}
+
 module.exports = {
   isEnabled,
   provider,
@@ -131,4 +146,5 @@ module.exports = {
   escapeHtml,
   sendPasswordReset,
   sendNewsletterConfirmation,
+  sendContactNotification,
 };

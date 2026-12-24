@@ -23,7 +23,7 @@
         <div class="listing-header-left">
           <span class="eyebrow"><%= eyebrow %></span>
           <h1 class="h-1" style="margin:16px 0 12px;"><%= pageTitle %></h1>
-          <p class="lead" style="max-width:600px;"><%= subtitle %></p>
+          <p class="lead" style="max-width:600px;"><%= pageSubtitle %></p>
         </div>
       </header>
 
@@ -52,7 +52,7 @@
           </div>
           <div class="taxonomy-card-body">
             <h3 class="taxonomy-card-name"><%= item.name %></h3>
-            <span class="taxonomy-card-count"><%= item.count %> článkov</span>
+            <span class="taxonomy-card-count"><%= plural(item.count, 'článok', 'články', 'článkov') %></span>
           </div>
           <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="taxonomy-card-arrow">
             <path d="M9 6l6 6-6 6" />

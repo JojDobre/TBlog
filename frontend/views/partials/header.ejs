@@ -13,6 +13,10 @@
       navLinks.push({ href: '/' + pg.slug, label: pg.title });
     });
   }
+  // /recenzie presmeruje na /rubrika/recenzie, aj tam má položka svietiť
+  const isActive = (href) =>
+    cur === href ||
+    (href !== '/' && (cur.startsWith(href + '/') || cur === '/rubrika' + href));
   const cur = typeof currentPath !== 'undefined' ? currentPath : '';
 %>
 <header class="topnav" id="topnav">
@@ -25,7 +29,7 @@
     <!-- Desktop pill nav -->
     <nav class="topnav-pill">
       <% navLinks.forEach(link => {
-        const active = (cur === link.href) || (link.href !== '/' && cur.startsWith(link.href));
+        const active = isActive(link.href);
       %>
       <a href="<%= link.href %>" class="topnav-tab <%= active ? 'active' : '' %>"><%= link.label %></a>
       <% }) %>
@@ -156,7 +160,7 @@
       </div>
       <nav class="mobile-menu-nav">
         <% navLinks.forEach(link => {
-          const active = (cur === link.href) || (link.href !== '/' && cur.startsWith(link.href));
+          const active = isActive(link.href);
         %>
         <a href="<%= link.href %>" class="mobile-menu-link <%= active ? 'active' : '' %>"><%= link.label %></a>
         <% }) %>

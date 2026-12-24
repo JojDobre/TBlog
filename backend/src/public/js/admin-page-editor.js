@@ -109,7 +109,7 @@
       case 'sp_team':
         return { type: 'sp_team', members: [{ name: '', role: '', bio: '' }] };
       case 'sp_contact_cta':
-        return { type: 'sp_contact_cta', title: '', text: '', email: '', show_pgp: false };
+        return { type: 'sp_contact_cta', title: '', text: '', email: '' };
       case 'sp_contact_form':
         return { type: 'sp_contact_form' };
       case 'sp_channels':
@@ -288,7 +288,7 @@
 
       arr.forEach(function (item, i) {
         var row = document.createElement('div');
-        row.className = 'bz-nested-row mb-2 p-2 border rounded bg-light';
+        row.className = 'bz-nested-row mb-2 p-2 border rounded';
         var html = '<div class="d-flex gap-1 flex-wrap">';
 
         config.fields.forEach(function (f) {

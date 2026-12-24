@@ -19,6 +19,17 @@ function parseTemplateData(value) {
   }
 }
 
+/** Rozparsuje dáta šablón a k ID obrázka produktu doplní jeho cestu. */
+async function prepareBanners(banners) {
+  for (const b of banners) b._td = parseTemplateData(b.template_data);
+  const ids = banners.map((b) => Number(b._td.product_media_id)).filter((id) => id > 0);
+  if (ids.length === 0) return banners;
+  const rows = await db('media').whereIn('id', ids).select('id', 'medium_path', 'original_path');
+  const paths = new Map(rows.map((m) => [Number(m.id), m.medium_path || m.original_path]));
+  for (const b of banners) b._td.product_image = paths.get(Number(b._td.product_media_id)) || null;
+  return banners;
+}
+
 /**
  * Načíta 1 náhodný aktívny banner pre danú pozíciu.
  *
@@ -46,9 +57,7 @@ async function getRandomBanner(positionKey) {
 
   // Náhodný výber
   const banner = rows[Math.floor(Math.random() * rows.length)];
-
-  banner._td = parseTemplateData(banner.template_data);
-
+  await prepareBanners([banner]);
   return banner;
 }
 
@@ -100,10 +109,10 @@ async function getBannersForPositions(positionKeys) {
       result[key] = null;
     } else {
       const banner = list[Math.floor(Math.random() * list.length)];
-      banner._td = parseTemplateData(banner.template_data);
       result[key] = banner;
     }
   }
+  await prepareBanners(Object.values(result).filter(Boolean));
 
   return result;
 }
@@ -111,4 +120,5 @@ async function getBannersForPositions(positionKeys) {
 module.exports = {
   getRandomBanner,
   getBannersForPositions,
+  prepareBanners,
 };

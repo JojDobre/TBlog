@@ -48,7 +48,7 @@
               </div>
               <div style="padding:12px 20px; border-top:1px solid var(--art-border); display:flex; gap:8px; flex-wrap:wrap">
                 <% if (comment.article_title) { %>
-                  <a href="/<%= comment.article_type === 'review' ? 'recenzia' : 'clanok' %>/<%= comment.article_slug %>"
+                  <a href="/clanok/<%= comment.article_slug %>"
                      class="bz-art-btn bz-art-btn-sm" target="_blank">
                     <i class="bi bi-box-arrow-up-right"></i> <%= comment.article_title %>
                   </a>

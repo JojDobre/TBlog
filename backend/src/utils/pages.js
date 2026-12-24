@@ -186,7 +186,6 @@ function sanitizeSinglePageBlock(b) {
         title: String(b.title || '').slice(0, 200),
         text: String(b.text || '').slice(0, 500),
         email: String(b.email || '').slice(0, 255),
-        show_pgp: !!b.show_pgp,
       };
     case 'sp_contact_form':
       return { type: 'sp_contact_form' };
@@ -287,7 +286,7 @@ function getTemplateDefaults(template) {
           members: [{ name: '', role: '', bio: '' }],
         },
         { type: 'paragraph', text: '' },
-        { type: 'sp_contact_cta', title: '', text: '', email: '', show_pgp: false },
+        { type: 'sp_contact_cta', title: '', text: '', email: '' },
       ];
 
     case 'contact':

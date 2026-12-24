@@ -26,7 +26,7 @@
 
   .hero-banner-inner,
   .hero-slide--active {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 24px;
     min-height: 320px;
     max-height: none;
@@ -100,7 +100,7 @@
 
   /* Listing featured — stack */
   .listing-featured {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .listing-featured-img {
     min-height: 240px;
@@ -166,7 +166,7 @@
 
   /* Trending — single column */
   .trending-list {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .trending-item {
     padding: 16px;
@@ -177,7 +177,7 @@
 
   /* Editorial split — stack */
   .editorial-split {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .editorial-split-img {
     min-height: 220px;
@@ -188,7 +188,7 @@
 
   /* Newsletter — stack */
   .newsletter-section {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     padding: var(--s-10) var(--s-8);
     gap: 32px;
   }
@@ -229,7 +229,7 @@
 
   /* Article layout — single column */
   .article-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .article-sidebar {
     flex-direction: row;
@@ -238,7 +238,7 @@
 
   /* Listing featured */
   .listing-featured {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .listing-featured-img {
     min-height: 200px;
@@ -249,7 +249,7 @@
 
   /* Promo banners — stack */
   .promo-brand {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     padding: var(--s-10) var(--s-8);
     gap: var(--s-8);
   }
@@ -323,7 +323,7 @@
 
   /* Bento — single column */
   .bento {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto;
   }
   .bento-a,
@@ -357,7 +357,7 @@
 
   /* Grid-3 → single column */
   .grid-3 {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   /* Trending */
@@ -407,7 +407,7 @@
 
   /* Compact — single on mobile */
   .compact-list {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .compact-item {
     grid-template-columns: 64px 1fr;
@@ -439,7 +439,7 @@
 
   /* Footer — single column */
   .footer-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--s-6);
   }
   .footer-brand {
@@ -516,7 +516,7 @@
     font-size: 28px;
   }
   .sp-body {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .sp-toc {
     position: relative;
@@ -541,7 +541,7 @@
 
   /* Search */
   .search-results-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -580,7 +580,7 @@
 /* --- Search page --- */
 @media (max-width: 540px) {
   .search-suggestions {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
   }
   .search-input-wrap {
@@ -861,7 +861,7 @@
 /* --- Podium: po jednom od 860px --- */
 @media (max-width: 860px) {
   .podium {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
     max-width: 100%;
     margin-left: auto;
@@ -912,7 +912,7 @@
 /* --- Podium + ranking mobile --- */
 @media (max-width: 540px) {
   .podium-card {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .podium-img {
     aspect-ratio: 3/1;
@@ -957,7 +957,7 @@
     gap: 12px;
   }
   .search-suggestions {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
   }
   .search-input-wrap {

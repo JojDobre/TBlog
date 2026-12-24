@@ -34,8 +34,8 @@
     <% } %>
   </div>
   <div class="promo-banner-cta">
-    <% if (td.product_media_id) { %>
-    <div class="promo-banner-product" style="background-image:url('/uploads/originals/<%= td.product_media_id %>'); background-size:contain; background-position:center; background-repeat:no-repeat;"></div>
+    <% if (td.product_image) { %>
+    <div class="promo-banner-product" style="background-image:url('/uploads/<%= td.product_image %>'); background-size:contain; background-position:center; background-repeat:no-repeat;"></div>
     <% } else { %>
     <div class="promo-banner-product ph ph-mesh"></div>
     <% } %>

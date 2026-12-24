@@ -8,6 +8,7 @@
 'use strict';
 
 const db = require('../db');
+const { loadReviewScores } = require('./ranking-score');
 const { loadIntegrationStats, loadSecurityStats } = require('./dashboard-integrations');
 const { utcOffset } = require('./time');
 
@@ -29,10 +30,23 @@ async function loadDashboardStats() {
 
   // Overview counts
   const [totalArticles, totalPublished, totalComments, totalMedia] = await Promise.all([
-    db('articles').count({ c: '*' }).first().then(r => Number(r.c)),
-    db('articles').where('status', 'published').count({ c: '*' }).first().then(r => Number(r.c)),
-    db('comments').count({ c: '*' }).first().then(r => Number(r.c)),
-    db('media').count({ c: '*' }).first().then(r => Number(r.c)),
+    db('articles')
+      .count({ c: '*' })
+      .first()
+      .then((r) => Number(r.c)),
+    db('articles')
+      .where('status', 'published')
+      .count({ c: '*' })
+      .first()
+      .then((r) => Number(r.c)),
+    db('comments')
+      .count({ c: '*' })
+      .first()
+      .then((r) => Number(r.c)),
+    db('media')
+      .count({ c: '*' })
+      .first()
+      .then((r) => Number(r.c)),
   ]);
   s.totalArticles = totalArticles;
   s.totalPublished = totalPublished;
@@ -41,13 +55,27 @@ async function loadDashboardStats() {
 
   // Views 30d + previous 30d for growth
   const [views30d, viewsPrev30d, uniqueVisitors30d] = await Promise.all([
-    db('page_visits').where('viewed_at', '>=', thirtyDaysAgo).count({ c: '*' }).first().then(r => Number(r.c)),
-    db('page_visits').where('viewed_at', '>=', sixtyDaysAgo).where('viewed_at', '<', thirtyDaysAgo).count({ c: '*' }).first().then(r => Number(r.c)),
-    db('page_visits').where('viewed_at', '>=', thirtyDaysAgo).countDistinct({ c: 'ip_hash' }).first().then(r => Number(r.c)),
+    db('page_visits')
+      .where('viewed_at', '>=', thirtyDaysAgo)
+      .count({ c: '*' })
+      .first()
+      .then((r) => Number(r.c)),
+    db('page_visits')
+      .where('viewed_at', '>=', sixtyDaysAgo)
+      .where('viewed_at', '<', thirtyDaysAgo)
+      .count({ c: '*' })
+      .first()
+      .then((r) => Number(r.c)),
+    db('page_visits')
+      .where('viewed_at', '>=', thirtyDaysAgo)
+      .countDistinct({ c: 'ip_hash' })
+      .first()
+      .then((r) => Number(r.c)),
   ]);
   s.views30d = views30d;
   s.viewsPrev30d = viewsPrev30d;
-  s.viewsGrowth = viewsPrev30d > 0 ? Math.round(((views30d - viewsPrev30d) / viewsPrev30d) * 100) : 0;
+  s.viewsGrowth =
+    viewsPrev30d > 0 ? Math.round(((views30d - viewsPrev30d) / viewsPrev30d) * 100) : 0;
   s.uniqueVisitors30d = uniqueVisitors30d;
 
   // Scheduled articles
@@ -70,7 +98,13 @@ async function loadDashboardStats() {
   s.recentlyPublished = await db('articles')
     .leftJoin('users', 'articles.author_id', 'users.id')
     .where('articles.status', 'published')
-    .select('articles.id', 'articles.title', 'articles.published_at', 'articles.view_count', 'users.nickname as author')
+    .select(
+      'articles.id',
+      'articles.title',
+      'articles.published_at',
+      'articles.view_count',
+      'users.nickname as author'
+    )
     .orderBy('articles.published_at', 'desc')
     .limit(5);
 
@@ -84,7 +118,9 @@ async function loadDashboardStats() {
     .groupBy('articles.id', 'articles.title', 'articles.slug')
     .orderBy('views', 'desc')
     .limit(5);
-  s.topToday.forEach(r => { r.views = Number(r.views); });
+  s.topToday.forEach((r) => {
+    r.views = Number(r.views);
+  });
 
   // Trending (biggest view growth last 7d vs previous 7d)
   const trendingRaw = await db('page_visits')
@@ -97,7 +133,7 @@ async function loadDashboardStats() {
     .groupBy('articles.id', 'articles.title')
     .orderBy('views', 'desc')
     .limit(5);
-  s.trending = trendingRaw.map(r => ({ ...r, views: Number(r.views) }));
+  s.trending = trendingRaw.map((r) => ({ ...r, views: Number(r.views) }));
 
   // No image
   s.noImage = await db('articles')
@@ -126,7 +162,13 @@ async function loadDashboardStats() {
   // Recently edited
   s.recentlyEdited = await db('articles')
     .leftJoin('users', 'articles.author_id', 'users.id')
-    .select('articles.id', 'articles.title', 'articles.updated_at', 'articles.status', 'users.nickname as author')
+    .select(
+      'articles.id',
+      'articles.title',
+      'articles.updated_at',
+      'articles.status',
+      'users.nickname as author'
+    )
     .orderBy('articles.updated_at', 'desc')
     .limit(5);
 
@@ -140,13 +182,18 @@ async function loadDashboardStats() {
     .groupBy('articles.id', 'articles.title')
     .orderBy('cnt', 'desc')
     .limit(5);
-  s.mostCommented.forEach(r => { r.cnt = Number(r.cnt); });
+  s.mostCommented.forEach((r) => {
+    r.cnt = Number(r.cnt);
+  });
 
   // Low SEO (missing seo_title or seo_description)
   s.lowSeo = await db('articles')
     .where('status', 'published')
     .where(function () {
-      this.whereNull('seo_title').orWhere('seo_title', '').orWhereNull('seo_description').orWhere('seo_description', '');
+      this.whereNull('seo_title')
+        .orWhere('seo_title', '')
+        .orWhereNull('seo_description')
+        .orWhere('seo_description', '');
     })
     .select('id', 'title')
     .orderBy('published_at', 'desc')
@@ -174,7 +221,7 @@ async function loadDashboardStats() {
     .select('id', 'title', db.raw('LENGTH(content) as content_len'))
     .orderBy('content_len', 'desc')
     .limit(5);
-  s.longestRead.forEach(r => {
+  s.longestRead.forEach((r) => {
     const words = Math.round(Number(r.content_len) / 6);
     r.readTime = Math.max(1, Math.round(words / 200));
   });
@@ -183,23 +230,13 @@ async function loadDashboardStats() {
   // RECENZIE
   // ===========================================================================
 
-  const reviewScores = await db('ranking_items as ri')
-    .join('articles as a', 'ri.article_id', 'a.id')
-    .leftJoin('ranking_item_values as riv', 'riv.ranking_item_id', 'ri.id')
-    .leftJoin('ranking_criteria as rc', 'rc.id', 'riv.criterion_id')
-    .where('a.status', 'published')
-    .where('a.type', 'review')
-    .groupBy('ri.id', 'ri.article_id', 'a.title', 'ri.override_score')
-    .select(
-      'a.id', 'a.title', 'ri.override_score',
-      db.raw("AVG(CASE WHEN rc.field_type != 'price' THEN riv.value_decimal END) as avg_score")
-    );
-
-  const scoredReviews = reviewScores.map(r => {
-    const score = r.override_score != null ? Number(r.override_score)
-      : r.avg_score != null ? Math.round(Number(r.avg_score) * 10) / 10 : null;
-    return { id: r.id, title: r.title, score };
-  }).filter(r => r.score !== null);
+  const publishedReviews = await db('articles')
+    .where({ status: 'published', type: 'review' })
+    .select('id', 'title');
+  const scoreMap = await loadReviewScores(publishedReviews.map((r) => r.id));
+  const scoredReviews = publishedReviews
+    .filter((r) => scoreMap.has(Number(r.id)))
+    .map((r) => ({ id: r.id, title: r.title, score: scoreMap.get(Number(r.id)) }));
 
   s.topReviews = [...scoredReviews].sort((a, b) => b.score - a.score).slice(0, 5);
   s.bestRated = s.topReviews.slice(0, 5);
@@ -220,18 +257,28 @@ async function loadDashboardStats() {
   // New comments 24h
   s.newComments24h = await db('comments')
     .where('created_at', '>=', todayStart)
-    .count({ c: '*' }).first().then(r => Number(r.c));
+    .count({ c: '*' })
+    .first()
+    .then((r) => Number(r.c));
 
   s.newCommentsWeek = await db('comments')
     .where('created_at', '>=', sevenDaysAgo)
-    .count({ c: '*' }).first().then(r => Number(r.c));
+    .count({ c: '*' })
+    .first()
+    .then((r) => Number(r.c));
 
   // Recently deleted comments
   s.recentlyDeleted = await db('comments')
     .join('articles', 'comments.article_id', 'articles.id')
     .leftJoin('users', 'comments.user_id', 'users.id')
     .where('comments.is_deleted_by_admin', true)
-    .select('comments.id', 'comments.content', 'comments.created_at', 'articles.title as article_title', 'users.nickname as user_name')
+    .select(
+      'comments.id',
+      'comments.content',
+      'comments.created_at',
+      'articles.title as article_title',
+      'users.nickname as user_name'
+    )
     .orderBy('comments.updated_at', 'desc')
     .limit(5);
 
@@ -245,7 +292,9 @@ async function loadDashboardStats() {
     .groupBy('users.id', 'users.nickname')
     .orderBy('cnt', 'desc')
     .limit(5);
-  s.topCommenters.forEach(r => { r.cnt = Number(r.cnt); });
+  s.topCommenters.forEach((r) => {
+    r.cnt = Number(r.cnt);
+  });
 
   // New registrations
   s.newRegistrations = await db('users')
@@ -258,7 +307,8 @@ async function loadDashboardStats() {
   s.onlineUsers = await db('page_visits')
     .where('viewed_at', '>=', fiveMinAgo)
     .countDistinct({ c: 'ip_hash' })
-    .first().then(r => Number(r.c));
+    .first()
+    .then((r) => Number(r.c));
 
   // Top authors (by published articles count)
   s.topAuthors = await db('articles')
@@ -269,7 +319,9 @@ async function loadDashboardStats() {
     .groupBy('users.id', 'users.nickname')
     .orderBy('cnt', 'desc')
     .limit(5);
-  s.topAuthors.forEach(r => { r.cnt = Number(r.cnt); });
+  s.topAuthors.forEach((r) => {
+    r.cnt = Number(r.cnt);
+  });
 
   // ===========================================================================
   // NÁVŠTEVNOSŤ
@@ -278,17 +330,23 @@ async function loadDashboardStats() {
   // Views today
   s.viewsToday = await db('page_visits')
     .where('viewed_at', '>=', todayStart)
-    .count({ c: '*' }).first().then(r => Number(r.c));
+    .count({ c: '*' })
+    .first()
+    .then((r) => Number(r.c));
 
   s.viewsYesterday = await db('page_visits')
     .where('viewed_at', '>=', yesterday)
     .where('viewed_at', '<', todayStart)
-    .count({ c: '*' }).first().then(r => Number(r.c));
+    .count({ c: '*' })
+    .first()
+    .then((r) => Number(r.c));
 
   // Unique visitors today
   s.uniqueToday = await db('page_visits')
     .where('viewed_at', '>=', todayStart)
-    .countDistinct({ c: 'ip_hash' }).first().then(r => Number(r.c));
+    .countDistinct({ c: 'ip_hash' })
+    .first()
+    .then((r) => Number(r.c));
 
   // Views 30d daily (for chart)
   s.viewsDaily = await db('page_visits')
@@ -297,7 +355,9 @@ async function loadDashboardStats() {
     .count({ views: '*' })
     .groupBy('day')
     .orderBy('day', 'asc');
-  s.viewsDaily.forEach(r => { r.views = Number(r.views); });
+  s.viewsDaily.forEach((r) => {
+    r.views = Number(r.views);
+  });
 
   // Top pages
   s.topPages = await db('page_visits')
@@ -307,7 +367,9 @@ async function loadDashboardStats() {
     .groupBy('path')
     .orderBy('views', 'desc')
     .limit(10);
-  s.topPages.forEach(r => { r.views = Number(r.views); });
+  s.topPages.forEach((r) => {
+    r.views = Number(r.views);
+  });
 
   // Best hour
   s.bestHour = await db('page_visits')
@@ -341,8 +403,10 @@ async function loadDashboardStats() {
     .whereNotNull('user_agent_short')
     .select('user_agent_short')
     .limit(5000);
-  let mobile = 0, desktop = 0, tablet = 0;
-  deviceRows.forEach(r => {
+  let mobile = 0,
+    desktop = 0,
+    tablet = 0;
+  deviceRows.forEach((r) => {
     const ua = (r.user_agent_short || '').toLowerCase();
     if (/mobile|iphone|android.*mobile/.test(ua)) mobile++;
     else if (/ipad|tablet|android(?!.*mobile)/.test(ua)) tablet++;
@@ -350,17 +414,29 @@ async function loadDashboardStats() {
   });
   const devTotal = mobile + desktop + tablet || 1;
   s.devices = {
-    mobile: Math.round(mobile / devTotal * 100),
-    desktop: Math.round(desktop / devTotal * 100),
-    tablet: Math.round(tablet / devTotal * 100),
+    mobile: Math.round((mobile / devTotal) * 100),
+    desktop: Math.round((desktop / devTotal) * 100),
+    tablet: Math.round((tablet / devTotal) * 100),
   };
 
   // ===========================================================================
   // SEO
   // ===========================================================================
 
-  s.seoWithTitle = await db('articles').where('status', 'published').whereNotNull('seo_title').where('seo_title', '!=', '').count({ c: '*' }).first().then(r => Number(r.c));
-  s.seoWithDesc = await db('articles').where('status', 'published').whereNotNull('seo_description').where('seo_description', '!=', '').count({ c: '*' }).first().then(r => Number(r.c));
+  s.seoWithTitle = await db('articles')
+    .where('status', 'published')
+    .whereNotNull('seo_title')
+    .where('seo_title', '!=', '')
+    .count({ c: '*' })
+    .first()
+    .then((r) => Number(r.c));
+  s.seoWithDesc = await db('articles')
+    .where('status', 'published')
+    .whereNotNull('seo_description')
+    .where('seo_description', '!=', '')
+    .count({ c: '*' })
+    .first()
+    .then((r) => Number(r.c));
   s.seoTotal = totalPublished;
 
   // Missing meta
@@ -377,7 +453,9 @@ async function loadDashboardStats() {
     .where('seo_title', '!=', '')
     .orderBy('cnt', 'desc')
     .limit(10);
-  s.duplicateTitles.forEach(r => { r.cnt = Number(r.cnt); });
+  s.duplicateTitles.forEach((r) => {
+    r.cnt = Number(r.cnt);
+  });
 
   // ===========================================================================
   // BEZPEČNOSŤ
@@ -386,14 +464,19 @@ async function loadDashboardStats() {
   s.activeSessions = await db('sessions')
     .where('expired', '>', now)
     .whereRaw("JSON_EXTRACT(sess, '$.userId') IS NOT NULL")
-    .count({ c: '*' }).first().then(r => Number(r.c));
+    .count({ c: '*' })
+    .first()
+    .then((r) => Number(r.c));
 
-  s.uploadStorage = await db('media').sum({ total: 'size_bytes' }).first().then(r => {
-    const bytes = Number(r.total || 0);
-    if (bytes > 1073741824) return (bytes / 1073741824).toFixed(2) + ' GB';
-    if (bytes > 1048576) return (bytes / 1048576).toFixed(1) + ' MB';
-    return Math.round(bytes / 1024) + ' KB';
-  });
+  s.uploadStorage = await db('media')
+    .sum({ total: 'size_bytes' })
+    .first()
+    .then((r) => {
+      const bytes = Number(r.total || 0);
+      if (bytes > 1073741824) return (bytes / 1073741824).toFixed(2) + ' GB';
+      if (bytes > 1048576) return (bytes / 1048576).toFixed(1) + ' MB';
+      return Math.round(bytes / 1024) + ' KB';
+    });
   s.uploadCount = totalMedia;
 
   s.serverUptime = Math.round(process.uptime() / 3600);
@@ -412,12 +495,16 @@ async function loadDashboardStats() {
     .groupBy('tags.id', 'tags.name', 'tags.slug')
     .orderBy('cnt', 'desc')
     .limit(10);
-  s.topTags.forEach(r => { r.cnt = Number(r.cnt); });
+  s.topTags.forEach((r) => {
+    r.cnt = Number(r.cnt);
+  });
 
   // Dead content (published, 0 views)
   s.deadContent = await db('articles')
     .where('status', 'published')
-    .where(function () { this.where('view_count', 0).orWhereNull('view_count'); })
+    .where(function () {
+      this.where('view_count', 0).orWhereNull('view_count');
+    })
     .select('id', 'title', 'published_at')
     .orderBy('published_at', 'desc')
     .limit(10);

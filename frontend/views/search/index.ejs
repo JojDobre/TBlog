@@ -21,9 +21,9 @@
               <circle cx="11" cy="11" r="7" />
               <path d="M20 20l-3.5-3.5" />
             </svg>
-            <input type="text" name="q" value="<%= q || '' %>" placeholder="Hľadaj názvom, autorom, kategóriou…" autofocus autocomplete="off">
+            <input type="text" name="q" aria-label="Hľadať" value="<%= q || '' %>" placeholder="Hľadaj názvom, autorom, kategóriou…" autofocus autocomplete="off">
             <% if (q) { %>
-            <a href="/hladaj" class="icon-btn" style="width:28px;height:28px;">
+            <a href="/hladaj" class="icon-btn" aria-label="Vymazať hľadanie" style="width:28px;height:28px;">
               <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M6 6l12 12M18 6L6 18" />
               </svg>
@@ -93,7 +93,7 @@
       <!-- Results -->
       <% if (q && results.length > 0) { %>
       <div class="search-results-meta">
-        <%= totalResults %> výsledkov pre „<%= q %>"
+        <%= plural(totalResults, 'výsledok', 'výsledky', 'výsledkov') %> pre „<%= q %>"
       </div>
       <div class="search-results">
         <% results.forEach(a => { %>
@@ -156,7 +156,6 @@
   </main>
 
   <%- include('../partials/footer') %>
-  <script src="/js/site.js" defer></script>
 </body>
 
 </html>

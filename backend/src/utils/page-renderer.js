@@ -8,6 +8,18 @@
 'use strict';
 
 const { esc } = require('./block-renderer');
+const { safeExternalUrl } = require('./url');
+
+/** Kontakt (e-mail, web, telefón) → odkaz; iný text ostane bez odkazu. */
+function channelHref(value) {
+  const v = String(value || '').trim();
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return 'mailto:' + v;
+  if (/^\+?[\d\s/()-]{6,}$/.test(v)) return 'tel:' + v.replace(/[^\d+]/g, '');
+  if (/^(https?:\/\/|[\w-]+(\.[\w-]+)*\.[a-z]{2,}(\/|$))/i.test(v)) {
+    return safeExternalUrl(/^https?:/i.test(v) ? v : 'https://' + v);
+  }
+  return null;
+}
 
 function inlineFormat(text) {
   let s = esc(text);
@@ -175,7 +187,6 @@ function renderSinglePageBlock(b, mediaMap, turnstileSiteKey) {
         (b.email
           ? `<a href="mailto:${esc(b.email)}" class="btn btn-accent">${esc(b.email)}</a>`
           : '') +
-        (b.show_pgp ? '<button class="btn">PGP kľúč</button>' : '') +
         '</div></div>'
       );
 
@@ -211,18 +222,21 @@ function renderSinglePageBlock(b, mediaMap, turnstileSiteKey) {
       return (
         '<div class="sp-channels">' +
         b.channels
-          .map(
-            (c) =>
-              '<a class="sp-channel">' +
+          .map((c) => {
+            const href = channelHref(c.value);
+            return (
+              (href ? `<a class="sp-channel" href="${esc(href)}">` : '<div class="sp-channel">') +
               `<span class="sp-channel-icon">${icon(c.icon, 16)}</span>` +
               '<div>' +
               `<span class="sp-channel-label">${esc(c.label)}</span>` +
               `<strong>${esc(c.value)}</strong>` +
               `<span class="sp-channel-note">${esc(c.note)}</span>` +
               '</div>' +
-              `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7M7 7h10v10"/></svg>` +
-              '</a>'
-          )
+              (href
+                ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7M7 7h10v10"/></svg></a>`
+                : '</div>')
+            );
+          })
           .join('') +
         '</div>'
       );
@@ -241,8 +255,8 @@ function renderSinglePageBlock(b, mediaMap, turnstileSiteKey) {
               .join('') +
             '</div>'
           : '') +
-        (b.map_url
-          ? `<a href="${esc(b.map_url)}" target="_blank" rel="noopener" class="btn btn-sm">Otvoriť v mapách <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7M7 7h10v10"/></svg></a>`
+        (safeExternalUrl(b.map_url)
+          ? `<a href="${esc(safeExternalUrl(b.map_url))}" target="_blank" rel="noopener" class="btn btn-sm">Otvoriť v mapách <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7M7 7h10v10"/></svg></a>`
           : '') +
         '</div></div>'
       );

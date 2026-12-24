@@ -12,6 +12,9 @@ const totp = require('../src/utils/totp');
 const feeds = require('../src/integrations/affiliate-feeds');
 const google = require('../src/integrations/google');
 const { parseDsn } = require('../src/utils/error-reporter');
+const { computeItemScore } = require('../src/utils/ranking-score');
+const { collectMediaIds } = require('../src/utils/media-usages');
+const { renderPageBlocks } = require('../src/utils/page-renderer');
 
 after(() => db.destroy());
 
@@ -109,4 +112,46 @@ test('PageSpeed uprednostní dáta návštevníkov', () => {
 test('Sentry DSN', () => {
   assert.ok(parseDsn('https://abc@o1.ingest.sentry.io/42'));
   assert.ok(!parseDsn('nezmysel'));
+});
+
+test('skóre rebríčka priemeruje len známky', () => {
+  const criteria = [
+    { id: 1, field_type: 'score_1_10' },
+    { id: 2, field_type: 'score_1_10' },
+    { id: 3, field_type: 'decimal', unit: 'mAh' },
+  ];
+  const values = [
+    { criterion_id: 1, value_decimal: '9.0' },
+    { criterion_id: 2, value_decimal: '8.0' },
+    { criterion_id: 3, value_decimal: '5000' },
+  ];
+  assert.equal(computeItemScore({ override_score: null }, criteria, values), 8.5);
+  assert.equal(computeItemScore({ override_score: '7.1' }, criteria, values), 7.1);
+  assert.equal(computeItemScore({}, criteria, []), null);
+});
+
+test('médiá sa v obsahu nájdu v každom type bloku', () => {
+  const blocks = [
+    { type: 'image', media_id: 1 },
+    { type: 'gallery', items: [{ media_id: '2' }, { media_id: null }] },
+    { type: 'review_banner', bg_media_id: 3, slider_media_ids: [4, 5] },
+    { type: 'paragraph', text: 'media_id 9' },
+  ];
+  assert.deepEqual(collectMediaIds(blocks), [1, 2, 3, 4, 5]);
+});
+
+test('kontaktné kanály dostanú správny odkaz', () => {
+  const { html } = renderPageBlocks([
+    {
+      type: 'sp_channels',
+      channels: [
+        { label: 'E-mail', value: 'a@kukni.tech' },
+        { label: 'Telefón', value: '+421 900 123 456' },
+        { label: 'Adresa', value: 'Hlavná 1' },
+      ],
+    },
+  ]);
+  assert.match(html, /href="mailto:a@kukni\.tech"/);
+  assert.match(html, /href="tel:\+421900123456"/);
+  assert.equal(html.match(/<a class="sp-channel"/g).length, 2);
 });

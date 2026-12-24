@@ -77,7 +77,7 @@ router.get('/media-thumb/:id', async (req, res, next) => {
 router.post('/media-upload', (req, res) => {
   pickerUpload.array('files', 20)(req, res, async (err) => {
     if (err) {
-      return res.status(400).json({ error: media.uploadErrorMessage ? media.uploadErrorMessage(err) : err.message });
+      return res.status(400).json({ error: media.uploadErrorMessage(err) });
     }
     if (!validateRequest(req)) {
       if (req.files) for (const f of req.files) await fs.unlink(f.path).catch(() => {});

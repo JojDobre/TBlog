@@ -67,9 +67,9 @@
           <% if (hasPrice) { %>
           <span class="rtable-filter-label">Cena:</span>
           <div class="rtable-range-group">
-            <input type="number" class="rtable-range-input" data-price-min placeholder="Od €" min="0" step="50">
+            <input type="number" class="rtable-range-input" data-price-min aria-label="Cena od" placeholder="Od €" min="0" step="50">
             <span class="rtable-range-sep">–</span>
-            <input type="number" class="rtable-range-input" data-price-max placeholder="Do €" min="0" step="50">
+            <input type="number" class="rtable-range-input" data-price-max aria-label="Cena do" placeholder="Do €" min="0" step="50">
             <button class="btn btn-sm" data-price-apply>Použiť</button>
             <button class="btn btn-sm btn-ghost" data-price-reset>×</button>
           </div>
@@ -88,24 +88,24 @@
               });
               var sortedYears = Array.from(dateYears).sort();
             %>
-            <select class="rtable-range-input" data-date-month-min style="width:80px;">
+            <select class="rtable-range-input" data-date-month-min aria-label="Od mesiaca" style="width:80px;">
               <option value="">Mes.</option>
               <% for (var m=1;m<=12;m++) { var ms=String(m).padStart(2,'0'); var ml=['Jan','Feb','Mar','Apr','Máj','Jún','Júl','Aug','Sep','Okt','Nov','Dec'][m-1]; %>
               <option value="<%= ms %>"><%= ml %></option>
               <% } %>
             </select>
-            <select class="rtable-range-input" data-date-year-min style="width:80px;">
+            <select class="rtable-range-input" data-date-year-min aria-label="Od roku" style="width:80px;">
               <option value="">Rok</option>
               <% sortedYears.forEach(function(y) { %><option value="<%= y %>"><%= y %></option><% }) %>
             </select>
             <span class="rtable-range-sep">–</span>
-            <select class="rtable-range-input" data-date-month-max style="width:80px;">
+            <select class="rtable-range-input" data-date-month-max aria-label="Do mesiaca" style="width:80px;">
               <option value="">Mes.</option>
               <% for (var m2=1;m2<=12;m2++) { var ms2=String(m2).padStart(2,'0'); var ml2=['Jan','Feb','Mar','Apr','Máj','Jún','Júl','Aug','Sep','Okt','Nov','Dec'][m2-1]; %>
               <option value="<%= ms2 %>"><%= ml2 %></option>
               <% } %>
             </select>
-            <select class="rtable-range-input" data-date-year-max style="width:80px;">
+            <select class="rtable-range-input" data-date-year-max aria-label="Do roku" style="width:80px;">
               <option value="">Rok</option>
               <% sortedYears.forEach(function(y) { %><option value="<%= y %>"><%= y %></option><% }) %>
             </select>
@@ -123,20 +123,20 @@
         <div class="rtable-filters" style="margin-top:8px;">
           <span class="rtable-filter-label">Min. skóre:</span>
           <div class="rtable-range-group">
-            <input type="number" class="rtable-range-input" data-score-min placeholder="napr. 8.0" min="0" max="10" step="0.1" style="width:90px;">
+            <input type="number" class="rtable-range-input" data-score-min aria-label="Minimálne skóre" placeholder="napr. 8.0" min="0" max="10" step="0.1" style="width:90px;">
             <button class="btn btn-sm" data-score-apply>Použiť</button>
             <button class="btn btn-sm btn-ghost" data-score-reset>×</button>
           </div>
         </div>
 
-        <% if (scoreLabels.length > 0) { %>
+        <% if (scoreLabels.some(function(c) { return c.isNumeric; })) { %>
         <div class="rtable-filters" style="margin-top:8px;">
-          <span class="rtable-filter-label">Min. skóre podľa kritéria:</span>
+          <span class="rtable-filter-label">Minimum podľa kritéria:</span>
           <div class="rtable-range-group" style="flex-wrap:wrap; gap:6px;">
-            <% scoreLabels.forEach(function(label, idx) { %>
+            <% scoreLabels.forEach(function(crit, idx) { if (!crit.isNumeric) return; %>
             <div style="display:flex; align-items:center; gap:4px;">
-              <span style="font-family:var(--font-mono); font-size:11px; color:var(--text-subtle); white-space:nowrap;"><%= label %>:</span>
-              <input type="number" class="rtable-range-input rtable-crit-min" data-crit-index="<%= idx %>" placeholder="min" min="0" max="10" step="0.1" style="width:70px; font-size:12px;">
+              <span style="font-family:var(--font-mono); font-size:11px; color:var(--text-subtle); white-space:nowrap;"><%= crit.name %><% if (crit.unit) { %> (<%= crit.unit %>)<% } %>:</span>
+              <input type="number" class="rtable-range-input rtable-crit-min" data-crit-index="<%= idx %>" aria-label="Minimum: <%= crit.name %>" placeholder="min" min="0" step="0.1" style="width:70px; font-size:12px;">
             </div>
             <% }) %>
             <button class="btn btn-sm" data-crit-apply>Použiť</button>
@@ -203,7 +203,7 @@
                   <div>
                     <span class="rtable-brand"><%= p.brand %></span>
                     <% if (p.url) { %>
-                    <a href="<%= p.url %>" class="rtable-name" style="color:inherit; text-decoration:none; font-weight:600;" <%- p.url.startsWith('http') ? ' target="_blank" rel="sponsored noopener"' : '' %>><%= p.name %><% if (p.url.startsWith('http')) { %> <i class="bi bi-box-arrow-up-right" style="font-size:10px;opacity:0.4"></i><% } %></a>
+                    <a href="<%= p.url %>" class="rtable-name" style="color:inherit; text-decoration:none; font-weight:600;" <%- p.url.startsWith('http') ? ' target="_blank" rel="sponsored noopener"' : '' %>><%= p.name %><% if (p.url.startsWith('http')) { %> <span aria-hidden="true" style="font-size:11px;opacity:0.5">↗</span><% } %></a>
                     <% } else { %>
                     <span class="rtable-name" style="font-weight:600;"><%= p.name %></span>
                     <% } %>
@@ -254,9 +254,9 @@
               <% } else {
                   var s = p.scores[si]; si++;
                   if (s) { %>
-              <td class="rtable-score-cell" data-crit-index="<%= si - 1 %>">
+              <td class="rtable-score-cell" data-crit-index="<%= si - 1 %>" data-value="<%= s.text || (s.display === '—' ? '' : s.val) %>">
                 <span class="rtable-score-val rtable-score--<%= s.colorClass || (s.val >= 9 ? 'great' : s.val >= 7.5 ? 'good' : s.val >= 6 ? 'mid' : 'low') %>">
-                  <%= s.text || s.val.toFixed(1) %><% if (s.unit) { %> <small style="opacity:0.5"><%= s.unit %></small><% } %>
+                  <%= s.display %><% if (s.unit && s.display !== '—') { %> <small style="opacity:0.5"><%= s.unit %></small><% } %>
                 </span>
               </td>
               <% } } }) %>

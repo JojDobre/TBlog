@@ -220,4 +220,16 @@ async function deleteMediaFiles(media) {
   }
 }
 
-module.exports = { processImageUpload, deleteMediaFiles };
+/** Zrozumiteľná hláška pre chybu z multera. */
+function uploadErrorMessage(err) {
+  if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') {
+    return 'Naraz môžeš nahrať maximálne 20 súborov.';
+  }
+  if (err.code === 'LIMIT_FILE_SIZE') {
+    const mb = Math.floor(config.uploads.image.maxSizeBytes / (1024 * 1024));
+    return `Súbor je príliš veľký (max ${mb} MB).`;
+  }
+  return err.message || 'Nahrávanie zlyhalo.';
+}
+
+module.exports = { processImageUpload, deleteMediaFiles, uploadErrorMessage };
