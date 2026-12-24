@@ -1,5 +1,11 @@
+<% if (!s.keywords.data) { %>
+<%- include('_integration-empty', { source: s.keywords, envVar: 'GOOGLE_SERVICE_ACCOUNT_FILE' }) %>
+<% } else if (!s.keywords.data.length) { %>
+<div class="stat-empty">Google zatiaľ nehlási žiadne hľadania.</div>
+<% } else { %>
 <ul class="stat-list">
-  <li><span class="li-t">pixel 11 pro recenzia</span><span class="li-m" style="color:var(--accent)">#3 ↑2</span></li>
-  <li><span class="li-t">iphone 17 pro</span><span class="li-m" style="color:var(--accent)">#7 ↑1</span></li>
-  <li><span class="li-t">macos 16</span><span class="li-m" style="color:var(--accent)">#5 →</span></li>
+  <% s.keywords.data.forEach(function (k) { %>
+  <li><span class="li-t"><%= k.query %></span><span class="li-m">poz. <%= k.position %> · <%= k.clicks %> klik.</span></li>
+  <% }) %>
 </ul>
+<% } %>

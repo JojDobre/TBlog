@@ -31,9 +31,12 @@
             <h1 class="bz-art-header-title">Newsletter</h1>
             <p class="bz-art-header-sub">Správa odberateľov newslettera</p>
           </div>
+          <div class="bz-art-row-actions">
+          <a class="bz-art-btn bz-art-btn-accent" href="/admin/newsletter/campaigns"><i class="bi bi-send"></i> Odoslať newsletter</a>
           <button class="bz-art-btn" id="btn-copy-emails" title="Skopíruje všetky aktívne emaily do schránky">
             <i class="bi bi-clipboard"></i> Kopírovať emaily (<%= counts.active %>)
           </button>
+          </div>
         </div>
 
         <!-- Tabs -->
@@ -96,6 +99,8 @@
                     <td>
                       <% if (s.is_active) { %>
                         <span class="bz-art-badge bz-art-badge-published">aktívny</span>
+                      <% } else if (!s.unsubscribed_at) { %>
+                        <span class="bz-art-badge bz-art-badge-scheduled">nepotvrdený</span>
                       <% } else { %>
                         <span class="bz-art-badge bz-art-badge-draft">odhlásený</span>
                       <% } %>

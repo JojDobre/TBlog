@@ -8,10 +8,14 @@
 'use strict';
 
 const db = require('../db');
+const { loadIntegrationStats, loadSecurityStats } = require('./dashboard-integrations');
+const { utcOffset } = require('./time');
 
 async function loadDashboardStats() {
   const s = {};
   const now = new Date();
+  // DB beží v UTC; dni a hodiny počítame v čase redakcie
+  const localViewedAt = `CONVERT_TZ(viewed_at, '+00:00', '${utcOffset(now)}')`;
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const yesterday = new Date(todayStart - 86400000);
   const sevenDaysAgo = new Date(now - 7 * 86400000);
@@ -130,6 +134,7 @@ async function loadDashboardStats() {
   s.mostCommented = await db('comments')
     .join('articles', 'comments.article_id', 'articles.id')
     .where('comments.is_deleted_by_admin', false)
+    .whereNull('comments.deleted_at')
     .select('articles.id', 'articles.title')
     .count({ cnt: '*' })
     .groupBy('articles.id', 'articles.title')
@@ -234,6 +239,7 @@ async function loadDashboardStats() {
   s.topCommenters = await db('comments')
     .join('users', 'comments.user_id', 'users.id')
     .where('comments.is_deleted_by_admin', false)
+    .whereNull('comments.deleted_at')
     .select('users.id', 'users.nickname')
     .count({ cnt: '*' })
     .groupBy('users.id', 'users.nickname')
@@ -287,7 +293,7 @@ async function loadDashboardStats() {
   // Views 30d daily (for chart)
   s.viewsDaily = await db('page_visits')
     .where('viewed_at', '>=', thirtyDaysAgo)
-    .select(db.raw('DATE(viewed_at) as day'))
+    .select(db.raw(`DATE_FORMAT(${localViewedAt}, '%Y-%m-%d') as day`))
     .count({ views: '*' })
     .groupBy('day')
     .orderBy('day', 'asc');
@@ -306,7 +312,7 @@ async function loadDashboardStats() {
   // Best hour
   s.bestHour = await db('page_visits')
     .where('viewed_at', '>=', thirtyDaysAgo)
-    .select(db.raw('HOUR(viewed_at) as h'))
+    .select(db.raw(`HOUR(${localViewedAt}) as h`))
     .count({ cnt: '*' })
     .groupBy('h')
     .orderBy('cnt', 'desc')
@@ -317,7 +323,7 @@ async function loadDashboardStats() {
   // Best day of week
   s.bestDayData = await db('page_visits')
     .where('viewed_at', '>=', thirtyDaysAgo)
-    .select(db.raw('DAYOFWEEK(viewed_at) as dow'))
+    .select(db.raw(`DAYOFWEEK(${localViewedAt}) as dow`))
     .count({ cnt: '*' })
     .groupBy('dow')
     .orderBy('cnt', 'desc')
@@ -377,7 +383,10 @@ async function loadDashboardStats() {
   // BEZPEČNOSŤ
   // ===========================================================================
 
-  s.activeSessions = await db('sessions').count({ c: '*' }).first().then(r => Number(r.c));
+  s.activeSessions = await db('sessions')
+    .where('expired', '>', now)
+    .whereRaw("JSON_EXTRACT(sess, '$.userId') IS NOT NULL")
+    .count({ c: '*' }).first().then(r => Number(r.c));
 
   s.uploadStorage = await db('media').sum({ total: 'size_bytes' }).first().then(r => {
     const bytes = Number(r.total || 0);
@@ -412,6 +421,8 @@ async function loadDashboardStats() {
     .select('id', 'title', 'published_at')
     .orderBy('published_at', 'desc')
     .limit(10);
+
+  Object.assign(s, await loadSecurityStats(), await loadIntegrationStats());
 
   return s;
 }

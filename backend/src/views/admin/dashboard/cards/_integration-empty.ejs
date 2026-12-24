@@ -1,0 +1,5 @@
+<div class="stat-empty">
+  <% if (!source.enabled) { %>Vypnuté. Zapneš cez <code><%= envVar %></code> v .env.
+  <% } else if (source.error) { %>Posledné načítanie zlyhalo: <%= source.error %>
+  <% } else { %>Údaje sa načítajú v noci o 4:20.<% } %>
+</div>

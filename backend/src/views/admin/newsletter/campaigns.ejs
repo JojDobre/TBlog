@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="sk" data-bs-theme="dark">
+<head>
+  <%- include('../partials/head', { title: title }) %>
+</head>
+<body class="bz-admin-body bz-art-page">
+  <%- include('../partials/sidebar', { currentPath: currentPath }) %>
+
+  <div class="bz-main">
+    <%- include('../partials/topbar', { pageTitle: pageTitle }) %>
+
+    <main class="bz-content">
+      <div class="bz-art-wrap">
+        <%- include('../partials/flash') %>
+        <% if (!mailerEnabled) { %>
+        <div class="bz-art-alert bz-art-alert-error">
+          <i class="bi bi-envelope-x"></i> Odosielanie je vypnuté. V .env doplň BREVO_API_KEY alebo RESEND_API_KEY, MAIL_FROM a BASE_URL.
+        </div>
+        <% } %>
+
+        <div class="bz-art-header">
+          <div>
+            <h1 class="bz-art-header-title">Odoslané newslettre</h1>
+            <p class="bz-art-header-sub"><a href="/admin/newsletter">Odberatelia</a></p>
+          </div>
+          <a class="bz-art-btn bz-art-btn-accent" href="/admin/newsletter/campaigns/new"><i class="bi bi-plus-lg"></i> Nový newsletter</a>
+        </div>
+
+        <% if (!campaigns.length) { %>
+        <div class="bz-art-empty">
+          <i class="bi bi-send bz-art-empty-icon"></i>
+          <p class="bz-art-empty-text">Zatiaľ si neposlal žiadny newsletter.</p>
+        </div>
+        <% } else { %>
+        <div class="bz-art-table-wrap">
+          <table class="bz-art-table">
+            <thead><tr><th>Predmet</th><th>Stav</th><th>Doručené službe</th><th>Odoslané</th></tr></thead>
+            <tbody>
+              <% const labels = { draft: 'koncept', sending: 'odosiela sa', sent: 'odoslaný' };
+                 const badges = { draft: 'draft', sending: 'scheduled', sent: 'published' }; %>
+              <% campaigns.forEach(c => { %>
+              <tr>
+                <td><a href="/admin/newsletter/campaigns/<%= c.id %>"><%= c.subject %></a></td>
+                <td><span class="bz-art-badge bz-art-badge-<%= badges[c.status] %>"><%= labels[c.status] %></span></td>
+                <td><%= c.sent_count %></td>
+                <td><%= c.started_at ? new Date(c.started_at).toLocaleString('sk-SK') : '—' %></td>
+              </tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </div>
+        <% } %>
+      </div>
+    </main>
+  </div>
+
+  <%- include('../partials/scripts') %>
+</body>
+</html>
