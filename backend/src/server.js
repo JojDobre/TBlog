@@ -54,12 +54,19 @@ async function main() {
     });
   });
 
+  if (config.app.isProd && !config.app.baseUrl) {
+    log.warn(
+      'BASE_URL nie je nastavená na adresu webu — odkazy v sitemape a RSS sa skladajú z hlavičky ' +
+        'Host a odosielanie e-mailov je vypnuté.'
+    );
+  }
+
   // ----------------------------------------------------------------- 3. Cron
   cron.start();
 
   // ---------------------------------------------- 4. Graceful shutdown
   let shuttingDown = false;
-  const shutdown = async (signal) => {
+  const shutdown = async (signal, exitCode = 0) => {
     if (shuttingDown) return;
     shuttingDown = true;
     log.info(`Received ${signal}, shutting down gracefully...`);
@@ -71,14 +78,18 @@ async function main() {
     }, SHUTDOWN_TIMEOUT_MS);
     killTimer.unref();
 
-    // a) prestať prijímať requesty
-    server.close((err) => {
-      if (err) log.error('Server close error', { err: err.message });
-      else log.info('HTTP server closed');
-    });
-
-    // b) zastaviť cron
+    // a) zastaviť cron
     cron.stop();
+
+    // b) prestať prijímať requesty a nechať dobehnúť rozrobené
+    await new Promise((resolve) => {
+      server.close((err) => {
+        if (err) log.error('Server close error', { err: err.message });
+        else log.info('HTTP server closed');
+        resolve();
+      });
+      server.closeIdleConnections();
+    });
 
     // c) zatvoriť knex pool
     try {
@@ -90,7 +101,7 @@ async function main() {
 
     log.info('Shutdown complete');
     clearTimeout(killTimer);
-    process.exit(0);
+    process.exit(exitCode);
   };
 
   process.on('SIGTERM', () => shutdown('SIGTERM'));
@@ -106,8 +117,8 @@ async function main() {
 
   process.on('uncaughtException', (err) => {
     log.error('Uncaught exception', { err: err.message, stack: err.stack });
-    // tu by mal proces zomrieť — ostávame žiť len kvôli logovaniu
-    shutdown('uncaughtException');
+    // Nenulový kód, aby správca procesov server znova spustil
+    shutdown('uncaughtException', 1);
   });
 }
 

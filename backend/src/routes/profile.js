@@ -34,12 +34,16 @@ const PLATFORM_LABELS = {
 const TEMP_DIR = path.join(config.paths.uploads, 'temp');
 fs.mkdir(TEMP_DIR, { recursive: true }).catch(() => {});
 
+const AVATAR_ERROR = `Nahraj obrázok JPG, PNG, WebP alebo GIF do ${Math.round(
+  config.uploads.image.avatarMaxSizeBytes / 1024 / 1024
+)} MB.`;
+
 const avatarUpload = multer({
   dest: TEMP_DIR,
-  limits: { fileSize: config.uploads.image.maxSizeBytes },
+  limits: { fileSize: config.uploads.image.avatarMaxSizeBytes, files: 1 },
   fileFilter: (req, file, cb) => {
-    if (config.uploads.image.allowedMimes.includes(file.mimetype)) cb(null, true);
-    else cb(new Error('Nepodporovaný typ súboru.'));
+    if (config.uploads.image.avatarMimes.includes(file.mimetype)) cb(null, true);
+    else cb(new Error(AVATAR_ERROR));
   },
 });
 
@@ -205,7 +209,9 @@ router.post('/profil/password', requireAuth({ redirectTo: '/login' }), async (re
       return renderEdit(res, ctx, { status: 400, error, section: 'password' });
     }
 
-    await auth.changePassword(userId, new_password);
+    // Ostatné zariadenia sa odhlásia, toto ostáva prihlásené
+    await auth.changePassword(userId, new_password, { keepSid: req.sessionID });
+    log.info('password changed', { userId });
     res.redirect('/profil?password=1&section=password');
   } catch (err) { next(err); }
 });
@@ -263,27 +269,33 @@ router.post('/profil/security', requireAuth({ redirectTo: '/login' }), async (re
   } catch (err) { next(err); }
 });
 
+async function avatarError(req, res) {
+  const ctx = await loadEditCtx(req.user.id);
+  return renderEdit(res, ctx, { status: 400, error: AVATAR_ERROR, section: 'avatar' });
+}
+
 // POST /profil/avatar — upload + set as avatar
 router.post('/profil/avatar',
   requireAuth({ redirectTo: '/login' }),
   (req, res, next) => {
     avatarUpload.single('avatar')(req, res, (err) => {
-      if (err) return res.redirect('/profil?section=profile');
-      next();
+      if (!err) return next();
+      return avatarError(req, res).catch(next);
     });
   },
   async (req, res, next) => {
     if (!validateRequest(req)) {
       if (req.file) await fs.unlink(req.file.path).catch(() => {});
-      return res.redirect('/profil?section=profile');
+      return res.redirect('/profil?section=avatar');
     }
-    if (!req.file) return res.redirect('/profil?section=profile');
+    if (!req.file) return avatarError(req, res).catch(next);
     try {
       const result = await media.processImageUpload({
         file: req.file,
         uploaderId: req.user.id,
         altText: 'Avatar — ' + req.user.nickname,
         caption: null,
+        allowedMimes: config.uploads.image.avatarMimes,
       });
       // staré avatar uvoľníme — len mediu necháme, môže byť reuse-nuté
       await db('users').where('id', req.user.id).update({ avatar_media_id: result.id });
@@ -291,7 +303,8 @@ router.post('/profil/avatar',
       res.redirect('/profil?avatar=1&section=profile');
     } catch (err) {
       if (req.file) await fs.unlink(req.file.path).catch(() => {});
-      next(err);
+      if (err.code === 'BAD_IMAGE') return avatarError(req, res).catch(next);
+      return next(err);
     }
   }
 );

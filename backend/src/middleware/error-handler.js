@@ -27,7 +27,7 @@ function ensureLocals(req, res) {
   if (l.csrfToken === undefined) l.csrfToken = '';
 }
 
-// eslint-disable-next-line no-unused-vars
+ 
 module.exports = function errorHandler(err, req, res, _next) {
   const status = err.status || err.statusCode || 500;
 

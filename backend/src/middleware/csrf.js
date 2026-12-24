@@ -45,7 +45,9 @@ const CSRF_SKIP_PATHS = [
 ];
 
 function csrfProtection(req, res, next) {
-  if (CSRF_SKIP_PATHS.includes(req.path)) {
+  // Odhlásenie z newslettera jedným klikom posiela priamo mailbox (RFC 8058);
+  // autorizáciou je neuhádnuteľný token v adrese.
+  if (CSRF_SKIP_PATHS.includes(req.path) || req.path.startsWith('/newsletter/odhlasit/')) {
     return next();
   }
   const ct = req.headers['content-type'] || '';

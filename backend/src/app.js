@@ -10,11 +10,11 @@
  *   2. view engine
  *   3. compression
  *   4. helmet (security headers)
- *   5. body parsers (JSON, urlencoded)
- *   6. cookie-parser              — PRED session a CSRF
- *   7. session                    — PRED CSRF a attachUser
- *   8. morgan logging
- *   9. static files
+ *   5. static files               — PRED session (inak každý CSS súbor = zápis do DB)
+ *   6. body parsers (JSON, urlencoded)
+ *   7. cookie-parser              — PRED session a CSRF
+ *   8. session                    — PRED CSRF a attachUser
+ *   9. morgan logging
  *   10. attachUser                — req.user, res.locals.user (PO session)
  *   11. setCsrfToken              — res.locals.csrfToken
  *   12. csrfProtection            — validácia POSTs (PO body parser, session)
@@ -44,19 +44,25 @@ const trackVisit = require('./middleware/track-visit');
 const notFoundHandler = require('./middleware/not-found');
 const errorHandler = require('./middleware/error-handler');
 const routes = require('./routes');
+const siteSettings = require('./utils/settings');
+const turnstile = require('./utils/turnstile');
+const { buildTheme } = require('./utils/theme');
+
+const UPLOADS_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; sandbox";
 
 function createApp() {
   const app = express();
 
   // 1. Trust proxy
   if (config.app.trustProxy) {
-    app.set('trust proxy', 1);
+    app.set('trust proxy', config.app.trustProxy);
   }
 
   // 2. View engine
   app.set('view engine', 'ejs');
   // renderBannerHtml pre banner-slot.ejs — fallback pre šablóny, ktoré partial nepokrýva
   app.locals.renderBannerHtml = require('./utils/block-renderer').renderBannerHtml;
+  app.locals.toDatetimeLocal = require('./utils/time').toDatetimeLocal;
   app.set('views', [config.paths.frontendViews, config.paths.adminViews]);
 
   // 3. Compression
@@ -65,36 +71,7 @@ function createApp() {
   // 4. Security headers
   app.use(buildSecurity());
 
-  // 5. Body parsers (PRED CSRF — csrf-csrf číta token z req.body)
-  app.use(express.json({ limit: '1mb' }));
-  app.use(express.urlencoded({ extended: false, limit: '1mb' }));
-
-  // 6. Cookies
-  app.use(cookieParser());
-
-  // 7. Session
-  app.use(buildSession());
-
-  // 8. Request logging
-  const morganFormat = config.app.isDev ? 'dev' : 'combined';
-  app.use(
-    morgan(morganFormat, {
-      stream: {
-        write: (line) => {
-          const trimmed = line.trim();
-          if (trimmed) log.debug(trimmed);
-        },
-      },
-      skip: (req) =>
-        !config.app.isDev &&
-        (req.path.startsWith('/uploads/') ||
-          req.path.startsWith('/admin/static/') ||
-          req.path.startsWith('/css/') ||
-          req.path.startsWith('/js/')),
-    })
-  );
-
-  // 9. Static files
+  // 5. Static files — PRED session, aby načítanie CSS nezakladalo riadok v DB
   app.use(
     '/admin/static',
     express.static(config.paths.adminPublic, {
@@ -103,6 +80,11 @@ function createApp() {
   );
   app.use(
     '/uploads',
+    (req, res, next) => {
+      // Nahraný súbor sa nikdy nesmie správať ako stránka webu (SVG so skriptom)
+      res.setHeader('Content-Security-Policy', UPLOADS_CSP);
+      next();
+    },
     express.static(config.paths.uploads, {
       maxAge: config.app.isProd ? '7d' : 0,
       immutable: config.app.isProd,
@@ -112,6 +94,34 @@ function createApp() {
   app.use(
     express.static(config.paths.frontendPublic, {
       maxAge: config.app.isProd ? '1d' : 0,
+    })
+  );
+
+  // 6. Body parsers (PRED CSRF — csrf-csrf číta token z req.body)
+  app.use(express.json({ limit: '1mb' }));
+  app.use(express.urlencoded({ extended: false, limit: '1mb' }));
+
+  // 7. Cookies
+  app.use(cookieParser());
+
+  // 8. Session
+  app.use(buildSession());
+
+  // 9. Request logging
+  const morganFormat = config.app.isDev ? 'dev' : 'combined';
+  app.use(
+    morgan(morganFormat, {
+      stream: {
+        write: (line) => {
+          const trimmed = line.trim();
+          // jednorazové odkazy z e-mailov do logu nepatria
+          const safe = trimmed.replace(
+            /(\/(?:reset-hesla|newsletter\/(?:potvrdit|odhlasit))\/)[\w-]+/g,
+            '$1***'
+          );
+          if (safe) log.debug(safe);
+        },
+      },
     })
   );
 
@@ -130,35 +140,13 @@ function createApp() {
   let _headerPagesCacheAt = 0;
   const HEADER_CACHE_TTL = 60000; // 60s
 
-  // Settings cache (global for clearing from admin route)
-  global.__bzSettingsCache = null;
-  let _settingsCacheAt = 0;
-
-  async function loadSettings() {
-    const now = Date.now();
-    if (global.__bzSettingsCache && now - _settingsCacheAt < HEADER_CACHE_TTL)
-      return global.__bzSettingsCache;
-    try {
-      const rows = await db('settings').select('key', 'value', 'value_type');
-      const s = {};
-      for (const r of rows) {
-        if (r.value_type === 'int') s[r.key] = r.value ? parseInt(r.value, 10) : null;
-        else if (r.value_type === 'bool') s[r.key] = r.value === '1';
-        else s[r.key] = r.value || '';
-      }
-      global.__bzSettingsCache = s;
-      _settingsCacheAt = now;
-      return s;
-    } catch (e) {
-      return global.__bzSettingsCache || {};
-    }
-  }
-
   app.use(async (req, res, next) => {
     // Load settings for all routes (including admin)
-    const settings = await loadSettings();
+    const settings = await siteSettings.load();
     res.locals.siteSettings = settings;
-    res.locals.appName = settings.site_title || config.app.name;
+    res.locals.siteTheme = buildTheme(settings);
+    res.locals.appName = siteSettings.siteName(settings);
+    res.locals.turnstileSiteKey = turnstile.isEnabled() ? config.turnstile.siteKey : null;
     res.locals.currentPath = req.path;
     res.locals.isDev = config.app.isDev;
 

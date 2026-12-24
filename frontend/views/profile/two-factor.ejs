@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="sk">
+
+<head>
+  <%- include('../partials/head', { title: title }) %>
+  <link rel="stylesheet" href="/css/profile.css" />
+</head>
+
+<body class="profile-page">
+  <%- include('../partials/header') %>
+
+  <main class="profile-main" style="max-width:640px">
+    <p><a href="/profil#two-factor" class="profile-edit-public-link">← Späť na profil</a></p>
+
+    <% if (error) { %>
+    <div class="profile-alert profile-alert--error" role="alert"><%= error %></div>
+    <% } %>
+
+    <% if (recoveryCodes) { %>
+    <section class="profile-edit-card" style="margin-bottom:var(--s-4)">
+      <div class="profile-edit-card-head">
+        <div>
+          <div class="profile-edit-card-title">Záložné kódy — ulož si ich teraz</div>
+          <p class="profile-edit-card-desc">Každý sa dá použiť raz, keď nemáš telefón. Znova ich už neuvidíš.</p>
+        </div>
+      </div>
+      <div class="profile-edit-card-body">
+        <pre style="margin:0; font-size:15px; line-height:1.9; user-select:all"><%= recoveryCodes.join('\n') %></pre>
+      </div>
+    </section>
+    <% } %>
+
+    <% if (!enabled) { %>
+    <section class="profile-edit-card">
+      <div class="profile-edit-card-head">
+        <div>
+          <h1 class="profile-edit-card-title">Zapnúť dvojfaktorové prihlásenie</h1>
+          <p class="profile-edit-card-desc">Funguje s Google Authenticator, Microsoft Authenticator, Authy aj 1Password.</p>
+        </div>
+      </div>
+      <div class="profile-edit-card-body">
+        <p>1. Naskenuj kód v overovacej aplikácii.</p>
+        <img src="<%= qr %>" alt="QR kód pre overovaciu aplikáciu" width="220" height="220" style="border-radius:8px; display:block" />
+        <p style="font-size:13px; color:var(--text-muted)">Nedá sa naskenovať? Zadaj kľúč ručne:<br><code style="word-break:break-all"><%= secret %></code></p>
+        <p>2. Zadaj heslo a kód, ktorý aplikácia ukazuje.</p>
+        <form method="POST" action="/profil/2fa/zapnut" class="profile-form">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+              <div class="profile-field">
+                <label for="on_pw" class="profile-field-label">Aktuálne heslo</label>
+                <div class="profile-input-wrap">
+                  <input type="password" id="on_pw" name="current_password" required maxlength="200" autocomplete="current-password" />
+                </div>
+              </div>
+              <div class="profile-field">
+                <label for="on_code" class="profile-field-label">Kód z aplikácie</label>
+                <div class="profile-input-wrap">
+                  <input type="text" id="on_code" name="code" required maxlength="24" autocomplete="one-time-code" />
+                </div>
+              </div>
+          <div class="profile-form-actions"><button type="submit" class="profile-submit">Zapnúť</button></div>
+        </form>
+      </div>
+    </section>
+    <% } else { %>
+    <section class="profile-edit-card">
+      <div class="profile-edit-card-head">
+        <div>
+          <h1 class="profile-edit-card-title">Dvojfaktorové prihlásenie je zapnuté</h1>
+          <p class="profile-edit-card-desc">Nepoužité záložné kódy: <%= recoveryCodes ? recoveryCodes.length : codesLeft %></p>
+        </div>
+      </div>
+      <div class="profile-edit-card-body">
+        <form method="POST" action="/profil/2fa/kody" class="profile-form">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+              <div class="profile-field">
+                <label for="c_pw" class="profile-field-label">Aktuálne heslo</label>
+                <div class="profile-input-wrap">
+                  <input type="password" id="c_pw" name="current_password" required maxlength="200" autocomplete="current-password" />
+                </div>
+              </div>
+              <div class="profile-field">
+                <label for="c_code" class="profile-field-label">Kód z aplikácie</label>
+                <div class="profile-input-wrap">
+                  <input type="text" id="c_code" name="code" required maxlength="24" autocomplete="one-time-code" />
+                </div>
+              </div>
+          <div class="profile-form-actions">
+            <button type="submit" class="profile-submit">Vygenerovať nové záložné kódy</button>
+            <button type="submit" class="btn" formaction="/profil/2fa/vypnut">Vypnúť 2FA</button>
+          </div>
+        </form>
+      </div>
+    </section>
+    <% } %>
+  </main>
+
+  <%- include('../partials/footer') %>
+</body>
+
+</html>

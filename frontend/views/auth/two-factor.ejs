@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="sk">
+<head>
+  <%- include('../partials/head', { title: 'Overenie prihlásenia' }) %>
+  <link rel="stylesheet" href="/css/auth.css" />
+</head>
+<body class="auth-page">
+  <%- include('../partials/header') %>
+
+  <div class="auth-bg">
+    <div class="auth-bg-orb auth-bg-orb-1"></div>
+    <div class="auth-bg-orb auth-bg-orb-2"></div>
+    <div class="auth-bg-grid"></div>
+  </div>
+
+  <main class="auth-wrap">
+    <aside class="auth-side">
+      <%- include('../partials/auth-side') %>
+    </aside>
+
+    <div class="auth-main">
+      <div class="auth-card">
+
+        <div class="auth-card-head">
+            <a class="auth-back" href="/login">
+              <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="transform:rotate(180deg)"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+              Späť na prihlásenie
+            </a>
+          <span class="eyebrow">Krok 2 z 2</span>
+          <h1 class="h-2" style="margin:10px 0 8px; letter-spacing:-0.03em">Overovací kód</h1>
+          <p style="margin:0; color:var(--text-muted); font-size:14px">
+            Zadaj 6-miestny kód z overovacej aplikácie. Ak nemáš telefón poruke, použi záložný kód.
+          </p>
+        </div>
+
+        <% if (error) { %>
+          <div class="auth-alert auth-alert--error" role="alert"><%= error %></div>
+        <% } %>
+
+        <form method="POST" action="/login/2fa" novalidate class="auth-form">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+          <label class="auth-field">
+            <span class="auth-field-label">Kód</span>
+            <div class="auth-input-wrap">
+              <input type="text" name="code" required autofocus maxlength="24"
+                     autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" />
+            </div>
+          </label>
+          <button type="submit" class="btn btn-accent btn-lg auth-submit">Overiť a prihlásiť</button>
+        </form>
+
+      </div>
+    </div>
+  </main>
+
+  <%- include('../partials/footer') %>
+  <script src="/js/auth.js" defer></script>
+</body>
+</html>

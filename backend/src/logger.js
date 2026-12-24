@@ -16,6 +16,7 @@
 'use strict';
 
 const config = require('../../config');
+const errorReporter = require('./utils/error-reporter');
 
 const LEVELS = { debug: 10, info: 20, warn: 30, error: 40 };
 const COLORS = {
@@ -54,5 +55,8 @@ module.exports = {
   debug: (msg, meta) => log('debug', msg, meta),
   info: (msg, meta) => log('info', msg, meta),
   warn: (msg, meta) => log('warn', msg, meta),
-  error: (msg, meta) => log('error', msg, meta),
+  error: (msg, meta) => {
+    log('error', msg, meta);
+    errorReporter.report(msg, meta);
+  },
 };

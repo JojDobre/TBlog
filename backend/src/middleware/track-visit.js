@@ -1,30 +1,26 @@
 /**
  * Track-visit middleware
  *
- * Na každý GET request verejnej stránky asynchrónne zapíše záznam do
- * `page_visits`. Insert nečaká (fire-and-forget) — chyba pri zápise
- * sa zaloguje, ale nikdy neblokuje response.
+ * Po odoslaní úspešnej odpovede zapíše návštevu verejnej stránky do
+ * `page_visits`. Beží až pri udalosti 'finish', preto pozná stavový kód aj
+ * článok/stránku, ktoré si route handler uložil do `res.locals.visit`.
  *
  * Skipuje:
- *   - non-GET metódy
+ *   - non-GET metódy a chybové odpovede (404, 500…)
  *   - /admin/*, /api/*, /uploads/*, /health
- *   - statické assety (/.well-known, /favicon.ico, súbory s príponou)
- *   - bots (heuristicky podľa User-Agent)
- *
- * Article/page ID sa do záznamu doplní neskôr — buď v route handleri
- * (najbližšia fáza) alebo aggregačným cronom. Preto teraz uložíme len
- * path + meta.
+ *   - adresy s jednorazovým tokenom (reset hesla, newsletter)
+ *   - statické assety a botov (heuristicky podľa User-Agent)
  */
 
 'use strict';
 
 const db = require('../db');
 const log = require('../logger');
-const { hashIp, getClientIp } = require('../utils/ip-hash');
+const { hashRequestIp } = require('../utils/ip-hash');
 
 // cesty, ktoré nikdy netrackujeme
-const SKIP_PREFIXES = ['/admin', '/api', '/uploads', '/static', '/health', '/.well-known'];
-const SKIP_EXACT = new Set(['/favicon.ico', '/robots.txt', '/sitemap.xml']);
+const SKIP_PREFIXES = ['/admin', '/api', '/uploads', '/static', '/health', '/.well-known', '/reset-hesla', '/newsletter'];
+const SKIP_EXACT = new Set(['/favicon.ico', '/robots.txt', '/sitemap.xml', '/rss']);
 
 // Heuristika pre bot detekciu (rozšírime neskôr ak bude treba)
 const BOT_RE =
@@ -49,33 +45,24 @@ function shouldSkip(req) {
 module.exports = function trackVisit(req, res, next) {
   if (shouldSkip(req)) return next();
 
-  // získať IP a hashnuť
-  const ip = getClientIp(req);
-  const ipHash = hashIp(ip);
+  // cesta bez parametrov — inak má jedna stránka v štatistikách desiatky riadkov
+  const path = req.path.slice(0, 191);
 
-  // skrátený UA (max 120 chars)
-  const ua = (req.headers['user-agent'] || '').slice(0, 120) || null;
-  const referer = (req.headers.referer || req.headers.referrer || '').slice(0, 500) || null;
-
-  // useruj len skutočne prihláseného (nie anonymné session)
-  const userId = req.session?.user?.id || null;
-
-  // truncate path na 500 chars (limit stĺpca)
-  const path = req.originalUrl.slice(0, 500);
-
-  // fire-and-forget insert
-  db('page_visits')
-    .insert({
-      path,
-      user_id: userId,
-      ip_hash: ipHash || '0'.repeat(64),
-      referer,
-      user_agent_short: ua,
-    })
-    .catch((err) => {
-      // nikdy nesfailovať request kvôli trackingu
-      log.warn('track-visit insert failed', { err: err.message, path });
-    });
+  res.on('finish', () => {
+    if (res.statusCode >= 300) return;
+    const visit = res.locals.visit || {};
+    db('page_visits')
+      .insert({
+        path,
+        article_id: visit.articleId || null,
+        page_id: visit.pageId || null,
+        user_id: req.user?.id || null,
+        ip_hash: hashRequestIp(req),
+        referer: (req.headers.referer || '').slice(0, 500) || null,
+        user_agent_short: (req.headers['user-agent'] || '').slice(0, 120) || null,
+      })
+      .catch((err) => log.warn('track-visit insert failed', { err: err.message, path }));
+  });
 
   next();
 };

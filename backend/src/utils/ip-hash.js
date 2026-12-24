@@ -49,18 +49,18 @@ function hashIp(ip, date = new Date()) {
 }
 
 /**
- * Vyextrahuje klientskú IP z requestu, pri proxy bere prvý X-Forwarded-For.
+ * Klientská IP. Express ju podľa nastavenia `trust proxy` počíta sprava, takže
+ * ju návštevník nevie podvrhnúť vlastnou hlavičkou X-Forwarded-For.
  * @param {import('express').Request} req
  * @returns {string|null}
  */
 function getClientIp(req) {
-  if (config.app.trustProxy) {
-    const xff = req.headers['x-forwarded-for'];
-    if (xff) {
-      return String(xff).split(',')[0].trim();
-    }
-  }
   return req.ip || req.socket?.remoteAddress || null;
 }
 
-module.exports = { getDailySalt, hashIp, getClientIp };
+/** Hash IP adresy requestu (null ak sa IP nedá zistiť). */
+function hashRequestIp(req) {
+  return hashIp(getClientIp(req));
+}
+
+module.exports = { getDailySalt, hashIp, getClientIp, hashRequestIp };

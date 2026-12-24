@@ -7,6 +7,7 @@
  * POST /:id/ban             — zabanovanie
  * POST /:id/unban           — odbanovanie
  * POST /:id/reset-password  — reset hesla (manuálne alebo generované)
+ * POST /:id/disable-2fa     — vypnutie dvojfaktorového prihlásenia
  * POST /:id/delete          — permanentné zmazanie
  */
 
@@ -20,6 +21,7 @@ const log = require('../logger');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { generateToken } = require('../middleware/csrf');
 const auth = require('../utils/auth');
+const totp = require('../utils/totp');
 
 const router = express.Router();
 router.use(requireAuth());
@@ -155,11 +157,7 @@ router.get('/', async (req, res, next) => {
 // DETAIL
 // ---------------------------------------------------------------------------
 
-router.get('/:id', async (req, res, next) => {
-  try {
-    const id = parseId(req.params.id);
-    if (!id) return res.redirect('/admin/users');
-
+async function renderDetail(req, res, id, { flash = buildFlash(req), generatedPassword } = {}) {
     const user = await db('users')
       .leftJoin('media', 'users.avatar_media_id', 'media.id')
       .where('users.id', id)
@@ -215,12 +213,21 @@ router.get('/:id', async (req, res, next) => {
       bans,
       comments,
       stats,
-      flash: buildFlash(req),
+      flash,
+      generatedPassword: generatedPassword || null,
+      has2fa: totp.isEnabled(user),
       csrfToken: generateToken(req, res),
       minPasswordLength: auth.MIN_PASSWORD_LENGTH,
     });
+}
+
+router.get('/:id', async (req, res, next) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) return res.redirect('/admin/users');
+    return await renderDetail(req, res, id);
   } catch (err) {
-    next(err);
+    return next(err);
   }
 });
 
@@ -240,7 +247,7 @@ router.post('/:id/role', async (req, res, next) => {
     }
 
     // Nemôžeš zmeniť rolu sám sebe
-    if (id === req.user.id) {
+    if (id === Number(req.user.id)) {
       return res.redirect(`/admin/users/${id}?err=Nemôžeš zmeniť vlastnú rolu`);
     }
 
@@ -262,7 +269,7 @@ router.post('/:id/ban', async (req, res, next) => {
     const id = parseId(req.params.id);
     if (!id) return res.redirect('/admin/users?err=Neplatné ID');
 
-    if (id === req.user.id) {
+    if (id === Number(req.user.id)) {
       return res.redirect(`/admin/users/${id}?err=Nemôžeš zablokovať sám seba`);
     }
 
@@ -272,6 +279,7 @@ router.post('/:id/ban', async (req, res, next) => {
         .slice(0, 1000) || null;
 
     await db('users').where('id', id).update({ is_banned: true });
+    await auth.destroyUserSessions(id);
     await db('user_bans').insert({
       user_id: id,
       banned_by: req.user.id,
@@ -336,19 +344,38 @@ router.post('/:id/reset-password', async (req, res, next) => {
       newPassword = generateRandomPassword();
     }
 
-    await auth.changePassword(id, newPassword);
+    // Pri zmene vlastného hesla zostane admin prihlásený na tomto zariadení
+    await auth.changePassword(id, newPassword, {
+      keepSid: id === Number(req.user.id) ? req.sessionID : null,
+    });
     log.info('admin password reset', { userId: id, mode, adminId: req.user.id });
 
-    if (mode === 'generate') {
-      // Zobraz vygenerované heslo cez flash
-      return res.redirect(
-        `/admin/users/${id}?success=${encodeURIComponent('Nové heslo: ' + newPassword)}`
-      );
+    if (mode !== 'manual') {
+      // Heslo ide len do tela odpovede — nikdy nie do adresy (história, logy)
+      res.setHeader('Cache-Control', 'no-store');
+      return await renderDetail(req, res, id, { generatedPassword: newPassword });
     }
 
     res.redirect(`/admin/users/${id}?success=Heslo bolo zmenené`);
   } catch (err) {
     next(err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// VYPNUTIE 2FA — keď používateľ stratí telefón aj záložné kódy
+// ---------------------------------------------------------------------------
+
+router.post('/:id/disable-2fa', async (req, res, next) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) return res.redirect('/admin/users?err=Neplatné ID');
+    if (id === Number(req.user.id)) return res.redirect('/profil/2fa');
+    await totp.disable(id);
+    log.info('admin disabled 2fa', { userId: id, adminId: req.user.id });
+    return res.redirect(`/admin/users/${id}?success=Dvojfaktorové prihlásenie bolo vypnuté`);
+  } catch (err) {
+    return next(err);
   }
 });
 
@@ -361,7 +388,7 @@ router.post('/:id/delete', async (req, res, next) => {
     const id = parseId(req.params.id);
     if (!id) return res.redirect('/admin/users?err=Neplatné ID');
 
-    if (id === req.user.id) {
+    if (id === Number(req.user.id)) {
       return res.redirect(`/admin/users/${id}?err=Nemôžeš zmazať vlastný účet`);
     }
 

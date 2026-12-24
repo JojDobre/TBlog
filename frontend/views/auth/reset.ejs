@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="sk">
+<head>
+  <%- include('../partials/head', { title: 'Nové heslo' }) %>
+  <link rel="stylesheet" href="/css/auth.css" />
+</head>
+<body class="auth-page">
+  <%- include('../partials/header') %>
+
+  <div class="auth-bg">
+    <div class="auth-bg-orb auth-bg-orb-1"></div>
+    <div class="auth-bg-orb auth-bg-orb-2"></div>
+    <div class="auth-bg-grid"></div>
+  </div>
+
+  <main class="auth-wrap">
+    <aside class="auth-side">
+      <%- include('../partials/auth-side') %>
+    </aside>
+
+    <div class="auth-main">
+      <div class="auth-card">
+
+        <div class="auth-card-head">
+            <a class="auth-back" href="/login">
+              <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="transform:rotate(180deg)"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
+              Späť na prihlásenie
+            </a>
+          <span class="eyebrow">Reset hesla</span>
+          <h1 class="h-2" style="margin:10px 0 8px; letter-spacing:-0.03em"><%= valid ? 'Nastav si nové heslo' : 'Odkaz už neplatí' %></h1>
+        </div>
+
+        <% if (!valid) { %>
+          <p style="color:var(--text-muted); font-size:14px">Odkaz na obnovu hesla vypršal alebo už bol použitý.</p>
+          <a href="/forgot" class="btn btn-accent btn-lg auth-submit">Poslať nový odkaz</a>
+        <% } else { %>
+          <% if (error) { %>
+            <div class="auth-alert auth-alert--error" role="alert"><%= error %></div>
+          <% } %>
+          <form method="POST" action="/reset-hesla/<%= token %>" novalidate class="auth-form">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+
+            <label class="auth-field">
+              <span class="auth-field-label">Nové heslo</span>
+              <div class="auth-input-wrap">
+                <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                <input type="password" id="password" name="password"
+                       placeholder="Min. <%= minPasswordLength %> znakov"
+                       required autocomplete="new-password"
+                       minlength="<%= minPasswordLength %>" maxlength="200" />
+                <button type="button" class="auth-input-action" data-toggle-pw="password">Zobraziť</button>
+              </div>
+            </label>
+
+            <label class="auth-field">
+              <span class="auth-field-label">Nové heslo (znova)</span>
+              <div class="auth-input-wrap">
+                <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                <input type="password" id="password2" name="password2"
+                       placeholder="Zopakuj heslo"
+                       required autocomplete="new-password"
+                       minlength="<%= minPasswordLength %>" maxlength="200" />
+              </div>
+            </label>
+
+            <button type="submit" class="btn btn-accent btn-lg auth-submit">
+              Zmeniť heslo
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg>
+            </button>
+          </form>
+        <% } %>
+
+      </div>
+    </div>
+  </main>
+
+  <%- include('../partials/footer') %>
+  <script src="/js/auth.js" defer></script>
+</body>
+</html>

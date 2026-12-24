@@ -54,10 +54,14 @@ async function attachUser(req, res, next) {
   }
 }
 
+/** API volania čakajú JSON, nie presmerovanie na HTML stránku. */
+const wantsJson = (req) => req.originalUrl.startsWith('/api/') || req.xhr;
+
 function requireAuth(opts = {}) {
   const redirectTo = opts.redirectTo || '/admin/login';
   return (req, res, next) => {
     if (req.user) return next();
+    if (wantsJson(req)) return res.status(401).json({ error: 'Musíš byť prihlásený.' });
     const nextUrl = encodeURIComponent(req.originalUrl);
     return res.redirect(`${redirectTo}?next=${nextUrl}`);
   };
@@ -78,6 +82,7 @@ function requireRole(...allowed) {
   const roles = allowed.flat();
   return (req, res, next) => {
     if (!req.user) {
+      if (wantsJson(req)) return res.status(401).json({ error: 'Musíš byť prihlásený.' });
       return res.redirect('/admin/login');
     }
     if (!roles.includes(req.user.role)) {
@@ -87,6 +92,7 @@ function requireRole(...allowed) {
         path: req.originalUrl,
         required: roles,
       });
+      if (wantsJson(req)) return res.status(403).json({ error: 'Na toto nemáš oprávnenie.' });
       return res.status(403).render('errors/403', {
         title: 'Bez oprávnenia',
       });
