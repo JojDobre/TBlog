@@ -1,4 +1,4 @@
-# Bytezone
+# Kukni.Tech (Bytezone)
 
 Tech blog s recenziami a rebríčkami.
 Express + MariaDB + EJS, vlastný CMS.
@@ -9,7 +9,7 @@ Express + MariaDB + EJS, vlastný CMS.
 
 | Vec | Verzia | Pozn. |
 |---|---|---|
-| Node.js | 20+ | testované na 22.14 |
+| Node.js | 20.19+ | testované na 22 |
 | Docker Desktop | aktuálna | s WSL2 backendom na Windowse |
 | Git | aktuálna | |
 
@@ -41,6 +41,14 @@ docker compose up -d
 #    Otvor http://localhost:8080
 #    Server: mariadb  |  User: bytezone_app  |  Heslo: applocaldev
 #    Mala by tam byť prázdna DB `bytezone_dev`.
+
+# 7. Vytvoriť tabuľky, základné dáta a admin účet
+npm run migrate
+npm run seed
+npm run setup:admin
+
+# 8. Spustiť web → http://localhost:3000, administrácia na /admin
+npm run dev
 ```
 
 ---
@@ -69,7 +77,13 @@ npm run seed:make <name>     # vytvoriť nový seed súbor
 # Setup
 npm run setup:admin          # interaktívne vytvoriť admin účet (po migráciách)
 
+npm run reset:password       # nastaviť používateľovi nové heslo z príkazového riadka
+
+# Zálohy
+npm run backup               # záloha DB a uploads do priečinka backups/
+
 # Kvalita kódu
+npm test                     # testy; bežia v samostatnej DB `<DB_NAME>_test`
 npm run lint
 npm run format
 ```
@@ -108,8 +122,8 @@ Jediná Node.js aplikácia (Express) obsluhuje tri vrstvy URL:
 | Prefix | Účel | Renderovanie |
 |---|---|---|
 | `/admin/*` | Admin panel | EJS + Bootstrap, len pre admin/editor |
-| `/api/*` | REST API | JSON, pre admin SPA bity a budúce použitie |
-| `/`, `/article/:slug`, `/categories/:slug` ... | Verejný web | SSR EJS s tvojím CSS |
+| `/api/*` | REST API | JSON pre komentáre, záložky, bannery, notifikácie |
+| `/`, `/clanok/:slug`, `/kategorie/:slug`, `/rubrika/:slug`, `/rebricky/:slug` ... | Verejný web | SSR EJS s tvojím CSS |
 
 **Frontend** je adresár tvojich šablón a štýlov, ktoré ti backend nakŕmi dátami.
 **Backend** obsahuje admin UI aj všetku biznis logiku.
@@ -125,14 +139,35 @@ Dva zdroje:
 
 Aplikácia sa pýta na konfiguráciu vždy z `config.js`, nie cez `process.env`. To je jediný "import point" pre konfiguráciu.
 
-V budúcnosti niektoré z týchto nastavení (názov webu, počet článkov per page) prevezme tabuľka `settings` v DB, aby ich admin vedel meniť bez deployu.
+Názov webu, farby, počty článkov a podobné veci mení admin v **Nastaveniach** (tabuľka `settings`).
+
+### Voliteľné služby
+
+Každá je vypnutá, kým v `.env` nemá kľúč:
+
+| Funkcia | Premenné |
+|---|---|
+| E-maily (reset hesla, newsletter, kontakt) | `BREVO_API_KEY` alebo `RESEND_API_KEY`, plus `MAIL_FROM` a `BASE_URL` |
+| Ochrana formulárov | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` |
+| Hlásenie chýb | `SENTRY_DSN` |
+| PageSpeed a Search Console | `PAGESPEED_API_KEY`, `GOOGLE_SERVICE_ACCOUNT_FILE`, `SEARCH_CONSOLE_SITE` |
+| AI pomocník v editore | `ANTHROPIC_API_KEY` |
+
+Ceny z obchodov kľúč nepotrebujú, XML feedy sa pridávajú v administrácii (**Ceny z obchodov**).
+
+---
+
+## Nasadenie
+
+1. `NODE_ENV=production`, silný `SESSION_SECRET`, `BASE_URL=https://…` a `TRUST_PROXY` podľa počtu proxy pred aplikáciou.
+2. `npm ci --omit=dev`, `npm run migrate`, `npm start`.
+3. Zálohy bežia v produkcii samy (`BACKUP_*`). Priečinok `backups/` si kopíruj aj mimo servera.
 
 ---
 
 ## Dokumentácia
 
 - **Návrh databázy:** [`docs/db-schema-v1.md`](docs/db-schema-v1.md) — všetky tabuľky, vzťahy, indexy, JSON štruktúra blokového obsahu.
-- **Fázy vývoja:** dohodnuté v projekte (Fáza 0 = DB, Fáza 1 = setup, ... Fáza 16 = deploy).
 
 ---
 
@@ -143,14 +178,7 @@ V budúcnosti niektoré z týchto nastavení (názov webu, počet článkov per 
 - CSRF cez `csrf-csrf` (double-submit cookie)
 - Helmet (security headers), express-rate-limit, parametrizované queries
 - HTML z editora sanitizovaný cez DOMPurify pred uložením
+- Dvojfaktorové prihlásenie (TOTP) pre adminov a editorov
 - IP v štatistikách iba ako SHA-256 hash s denným saltom (GDPR)
 
 Detaily: `docs/db-schema-v1.md`, sekcia 10.
-
----
-
-## Stav vývoja
-
-Projekt v **Fáze 1.1 — setup prostredia**. Express server zatiaľ neexistuje (príde vo Fáze 1.3).
-
-Aktuálne funkčné: lokálna DB cez Docker, štruktúra projektu, závislosti.
