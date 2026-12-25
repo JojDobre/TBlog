@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="sk">
+<head>
+  <%- include('../partials/head', { title: title }) %>
+</head>
+<body>
+  <%- include('../partials/header') %>
+
+  <main class="site-main">
+    <div class="site-container">
+      <section class="error-page error-page--429">
+        <div class="error-page__code">429</div>
+        <h1>Príliš veľa pokusov</h1>
+        <p><%= message %></p>
+        <p><a href="/">← Späť na úvod</a></p>
+      </section>
+    </div>
+  </main>
+
+  <%- include('../partials/footer') %>
+</body>
+</html>

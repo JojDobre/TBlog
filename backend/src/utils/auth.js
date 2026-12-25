@@ -7,6 +7,7 @@
 
 'use strict';
 
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const db = require('../db');
 const config = require('../../../config');
@@ -120,14 +121,74 @@ function validatePassword(password) {
 }
 
 /**
- * Zahashuje a uloží nové heslo pre usera.
+ * Odhlási usera na všetkých zariadeniach (voliteľne okrem jednej session).
  */
-async function changePassword(userId, newPassword) {
+async function destroyUserSessions(userId, exceptSid = null) {
+  const qb = db('sessions').whereRaw("JSON_EXTRACT(sess, '$.userId') = ?", [Number(userId)]);
+  if (exceptSid) qb.whereNot('sid', exceptSid);
+  return qb.del();
+}
+
+/**
+ * Zahashuje a uloží nové heslo, zneplatní odkazy na reset a odhlási ostatné
+ * zariadenia. `keepSid` = session, ktorá má zostať prihlásená.
+ */
+async function changePassword(userId, newPassword, { keepSid = null } = {}) {
   const hash = await bcrypt.hash(newPassword, config.security.bcryptCost);
   await db('users').where('id', userId).update({
     password_hash: hash,
     updated_at: db.fn.now(),
   });
+  await db('password_reset_tokens').where('user_id', userId).del();
+  await destroyUserSessions(userId, keepSid);
+}
+
+// ---------------------------------------------------------------------------
+// Reset hesla cez e-mail
+// ---------------------------------------------------------------------------
+
+const RESET_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hodina
+
+const hashToken = (token) => crypto.createHash('sha256').update(String(token)).digest('hex');
+
+/** Vytvorí jednorazový token. V DB je len jeho hash. */
+async function createResetToken(userId) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  await db('password_reset_tokens').where('user_id', userId).del();
+  await db('password_reset_tokens').insert({
+    user_id: userId,
+    token_hash: hashToken(token),
+    expires_at: new Date(Date.now() + RESET_TOKEN_TTL_MS),
+  });
+  return token;
+}
+
+/** Vráti usera pre platný token, inak null. */
+async function findUserByResetToken(token) {
+  if (typeof token !== 'string' || !/^[\w-]{20,100}$/.test(token)) return null;
+  const user = await db('password_reset_tokens as t')
+    .join('users', 't.user_id', 'users.id')
+    .where('t.token_hash', hashToken(token))
+    .where('t.expires_at', '>', new Date())
+    .select('users.*')
+    .first();
+  return user && !user.is_banned ? user : null;
+}
+
+// ---------------------------------------------------------------------------
+// Limit pokusov na bezpečnostnú otázku (na účet, nie na IP)
+// ---------------------------------------------------------------------------
+
+const RESET_MAX_FAILURES_PER_DAY = 5;
+
+/** true ak má účet za posledných 24 h priveľa nesprávnych odpovedí. */
+async function isResetLocked(userId) {
+  const row = await db('login_attempts')
+    .where({ identifier: `reset:${userId}`, success: false })
+    .where('attempted_at', '>', new Date(Date.now() - 24 * 60 * 60 * 1000))
+    .count({ c: '*' })
+    .first();
+  return Number(row.c) >= RESET_MAX_FAILURES_PER_DAY;
 }
 
 // ---------------------------------------------------------------------------
@@ -155,6 +216,10 @@ module.exports = {
   verifySecurityAnswer,
   validatePassword,
   changePassword,
+  destroyUserSessions,
+  createResetToken,
+  findUserByResetToken,
+  isResetLocked,
   recordLoginAttempt,
   MIN_PASSWORD_LENGTH,
   MAX_PASSWORD_LENGTH,

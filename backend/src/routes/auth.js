@@ -4,7 +4,8 @@
  *   GET/POST /register   — registrácia readera
  *   GET/POST /login      — verejný login (reader, ale aj admin/editor)
  *   POST     /logout
- *   GET/POST /forgot     — reset cez bezpečnostnú otázku
+ *   GET/POST /forgot     — reset cez e-mail, bez e-mailovej služby cez bezp. otázku
+ *   GET/POST /reset-hesla/:token — nové heslo z odkazu v e-maile (všetky role)
  *
  * Reader = automatická rola pre samoregistráciu.
  * Admin/editor sa cez /login môže tiež prihlásiť, ale dostane redirect
@@ -20,7 +21,10 @@ const db = require('../db');
 const log = require('../logger');
 const auth = require('../utils/auth');
 const config = require('../../../config');
-const { loginLimiter } = require('../middleware/rate-limits');
+const loginFlow = require('../utils/login-flow');
+const mailer = require('../utils/mailer');
+const turnstile = require('../utils/turnstile');
+const { loginLimiter, formLimiter } = require('../middleware/rate-limits');
 
 const router = express.Router();
 
@@ -28,23 +32,9 @@ const NICKNAME_MIN = 3;
 const NICKNAME_MAX = 64;
 const NICKNAME_RE = /^[a-zA-Z0-9_-]+$/;
 
-const RESET_MAX_ATTEMPTS = 3;
-
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-/** Akceptuje len lokálne URL nezačínajúce na /admin alebo auth route. */
-function safeNextUrl(value, fallback = '/') {
-  if (typeof value !== 'string' || !value) return fallback;
-  if (!value.startsWith('/')) return fallback;
-  if (value.startsWith('//')) return fallback; // protocol-relative
-  if (value.startsWith('/login') || value.startsWith('/register') ||
-      value.startsWith('/logout') || value.startsWith('/forgot')) {
-    return fallback;
-  }
-  return value;
-}
 
 function validateNickname(s) {
   if (typeof s !== 'string') return 'Nickname je povinný.';
@@ -109,6 +99,8 @@ router.post('/register', loginLimiter, async (req, res, next) => {
         title: 'Registrácia', error, values, questions,
         minPasswordLength: auth.MIN_PASSWORD_LENGTH,
       });
+
+    if (!(await turnstile.verify(req))) return renderError(turnstile.ERROR_MESSAGE);
 
     // 1. Validácia
     let err = validateNickname(nickname);
@@ -183,16 +175,10 @@ router.post('/register', loginLimiter, async (req, res, next) => {
 
     log.info('user registered', { userId: newUserId, nickname: trimmedNick });
 
-    // 5. Auto-login (regenerate session)
-    req.session.regenerate((rErr) => {
-      if (rErr) return next(rErr);
-      req.session.userId = newUserId;
-      req.session.save((sErr) => {
-        if (sErr) return next(sErr);
-        res.redirect('/');
-      });
-    });
-  } catch (e) { next(e); }
+    // 5. Auto-login
+    await loginFlow.completeLogin(req, { id: newUserId, nickname: trimmedNick, role: 'reader' });
+    return res.redirect('/');
+  } catch (e) { return next(e); }
 });
 
 // =============================================================================
@@ -201,10 +187,7 @@ router.post('/register', loginLimiter, async (req, res, next) => {
 
 router.get('/login', (req, res) => {
   if (req.user) {
-    if (req.user.role === 'admin' || req.user.role === 'editor') {
-      return res.redirect('/admin/dashboard');
-    }
-    return res.redirect(safeNextUrl(req.query.next));
+    return res.redirect(loginFlow.redirectAfterLogin(req.user, req.query.next));
   }
   res.render('auth/login', {
     title: 'Prihlásenie',
@@ -234,27 +217,7 @@ router.post('/login', loginLimiter, async (req, res, next) => {
       });
     }
 
-    req.session.regenerate((rErr) => {
-      if (rErr) return next(rErr);
-      req.session.userId = result.user.id;
-
-      db('users').where('id', result.user.id)
-        .update({ last_login_at: db.fn.now() })
-        .catch((e) => log.warn('last_login_at update failed', { err: e.message }));
-
-      log.info('user logged in', {
-        userId: result.user.id, nickname: result.user.nickname, role: result.user.role,
-      });
-
-      req.session.save((sErr) => {
-        if (sErr) return next(sErr);
-        // admin/editor → admin dashboard, reader → next alebo /
-        if (result.user.role === 'admin' || result.user.role === 'editor') {
-          return res.redirect('/admin/dashboard');
-        }
-        res.redirect(safeNextUrl(nextUrl));
-      });
-    });
+    return res.redirect(await loginFlow.afterPassword(req, result.user, nextUrl));
   } catch (e) { next(e); }
 });
 
@@ -273,100 +236,171 @@ router.post('/logout', (req, res) => {
 });
 
 // =============================================================================
-// FORGOT (reader-only — admin/editor používajú /admin/forgot)
+// FORGOT
 // =============================================================================
 
-function renderForgotIdentify(res, status = 200, error = null) {
-  return res.status(status).render('auth/forgot', {
+const RESET_LOCKED = 'Priveľa nesprávnych odpovedí. Skús to znova zajtra alebo napíš redakcii.';
+
+function renderForgot(res, opts = {}) {
+  return res.status(opts.status || 200).render('auth/forgot', {
     title: 'Zabudnuté heslo',
-    step: 'identify', error, info: null,
-    nickname: '', question: null,
+    metaRobots: 'noindex',
+    step: opts.step || 'identify',
+    byEmail: mailer.isEnabled(),
+    error: opts.error || null,
+    info: opts.info || null,
+    nickname: opts.nickname || '',
+    question: opts.question || null,
     minPasswordLength: auth.MIN_PASSWORD_LENGTH,
   });
 }
 
-function renderForgotReset(res, reset, error = null, status = 200) {
-  return res.status(status).render('auth/forgot', {
-    title: 'Zabudnuté heslo',
-    step: 'reset', error, info: null,
-    nickname: reset.nickname, question: reset.question,
-    minPasswordLength: auth.MIN_PASSWORD_LENGTH,
-  });
+/** Pošle odkaz na reset. Odpoveď pre návštevníka je vždy rovnaká. */
+async function sendResetLink(identifier) {
+  const value = identifier.trim();
+  const user = await db('users')
+    .where(value.includes('@') ? { email: value } : { nickname: value })
+    .first();
+  if (!user || user.is_banned || !user.email) return;
+  const token = await auth.createResetToken(user.id);
+  await mailer.sendPasswordReset(user, `${config.app.baseUrl}/reset-hesla/${token}`);
 }
 
 router.get('/forgot', (req, res) => {
   if (req.session) delete req.session.passwordReset;
-  renderForgotIdentify(res);
+  renderForgot(res);
 });
 
 router.post('/forgot', loginLimiter, async (req, res, next) => {
   try {
+    const { nickname } = req.body;
+
+    // S e-mailovou službou sa bezpečnostná otázka vôbec nepoužíva
+    if (mailer.isEnabled()) {
+      if (typeof nickname !== 'string' || !nickname.trim()) {
+        return renderForgot(res, { status: 400, error: 'Zadaj svoj nickname alebo e-mail.' });
+      }
+      return formLimiter(req, res, (limitErr) => {
+        if (limitErr) return next(limitErr);
+        // Nečakáme na odoslanie — čas odpovede by prezradil, či účet existuje
+        sendResetLink(nickname).catch((err) =>
+          log.error('password reset e-mail failed', { err: err.message })
+        );
+        return renderForgot(res, {
+          info: 'Ak taký účet existuje, poslali sme naň e-mail s odkazom na nové heslo. Platí 1 hodinu.',
+        });
+      });
+    }
+
     const reset = req.session.passwordReset;
 
     // KROK 2 — reset
     if (reset && reset.userId) {
       const { answer, password, password2 } = req.body;
+      const retry = (error) =>
+        renderForgot(res, {
+          status: 400, step: 'reset', error, nickname: reset.nickname, question: reset.question,
+        });
 
       const pwErr = auth.validatePassword(password);
-      if (pwErr) return renderForgotReset(res, reset, pwErr, 400);
-      if (password !== password2) return renderForgotReset(res, reset, 'Heslá sa nezhodujú.', 400);
-      if (typeof answer !== 'string' || !answer.trim()) {
-        return renderForgotReset(res, reset, 'Zadaj odpoveď na otázku.', 400);
+      if (pwErr) return retry(pwErr);
+      if (password !== password2) return retry('Heslá sa nezhodujú.');
+      if (typeof answer !== 'string' || !answer.trim()) return retry('Zadaj odpoveď na otázku.');
+
+      // rola aj ban sa mohli medzitým zmeniť
+      const account = await db('users').where('id', reset.userId).first();
+      if (!account || account.is_banned || account.role !== 'reader') {
+        delete req.session.passwordReset;
+        return renderForgot(res, { status: 401, error: 'Účet sa nedá obnoviť.' });
+      }
+      if (await auth.isResetLocked(account.id)) {
+        delete req.session.passwordReset;
+        return renderForgot(res, { status: 401, error: RESET_LOCKED });
       }
 
-      const okAnswer = await auth.verifySecurityAnswer(reset.userId, answer);
+      const okAnswer = await auth.verifySecurityAnswer(account.id, answer);
       if (!okAnswer) {
-        reset.attemptsRemaining = (reset.attemptsRemaining || 0) - 1;
-        if (reset.attemptsRemaining <= 0) {
-          delete req.session.passwordReset;
-          return renderForgotIdentify(res, 401,
-            'Príliš veľa nesprávnych odpovedí. Začni odznova.');
-        }
-        return renderForgotReset(res, reset,
-          `Nesprávna odpoveď. Zostávajúce pokusy: ${reset.attemptsRemaining}`, 400);
+        await auth.recordLoginAttempt({ identifier: `reset:${account.id}`, success: false });
+        return retry('Nesprávna odpoveď.');
       }
 
-      await auth.changePassword(reset.userId, password);
-      log.info('password reset succeeded', { userId: reset.userId });
+      await auth.changePassword(account.id, password);
+      log.info('password reset succeeded', { userId: account.id });
       delete req.session.passwordReset;
-
-      return res.render('auth/login', {
-        title: 'Prihlásenie',
-        info: 'Heslo bolo zmenené. Prihlás sa novým heslom.',
-        error: null, nickname: '', nextUrl: '',
-      });
+      return renderPasswordChanged(res);
     }
 
     // KROK 1 — nickname → otázka
-    const { nickname } = req.body;
     if (typeof nickname !== 'string' || !nickname.trim()) {
-      return renderForgotIdentify(res, 400, 'Zadaj svoj nickname.');
+      return renderForgot(res, { status: 400, error: 'Zadaj svoj nickname.' });
     }
 
     const user = await db('users').where('nickname', nickname.trim()).first();
-    // reader-only flow; admin/editor majú vlastný na /admin/forgot
-    if (!user || user.is_banned || user.role !== 'reader') {
-      return renderForgotIdentify(res, 401, 'Účet sa nedá obnoviť.');
+    // Bezpečnostná otázka stačí len čitateľom, nikdy nie redakcii
+    const question =
+      user && !user.is_banned && user.role === 'reader'
+        ? await auth.getSecurityQuestion(user.id)
+        : null;
+    if (!question) return renderForgot(res, { status: 401, error: 'Účet sa nedá obnoviť.' });
+    if (await auth.isResetLocked(user.id)) {
+      return renderForgot(res, { status: 401, error: RESET_LOCKED });
     }
 
-    const question = await auth.getSecurityQuestion(user.id);
-    if (!question) {
-      return renderForgotIdentify(res, 401,
-        'Tento účet nemá nastavenú bezpečnostnú otázku.');
-    }
-
-    req.session.passwordReset = {
-      userId: user.id, nickname: user.nickname,
-      question, attemptsRemaining: RESET_MAX_ATTEMPTS,
-    };
-
-    res.render('auth/forgot', {
-      title: 'Zabudnuté heslo', step: 'reset',
-      error: null, info: null,
-      nickname: user.nickname, question,
-      minPasswordLength: auth.MIN_PASSWORD_LENGTH,
-    });
-  } catch (e) { next(e); }
+    req.session.passwordReset = { userId: user.id, nickname: user.nickname, question };
+    return renderForgot(res, { step: 'reset', nickname: user.nickname, question });
+  } catch (e) { return next(e); }
 });
+
+// =============================================================================
+// RESET HESLA — odkaz z e-mailu
+// =============================================================================
+
+function renderPasswordChanged(res) {
+  return res.render('auth/login', {
+    title: 'Prihlásenie',
+    info: 'Heslo bolo zmenené. Prihlás sa novým heslom.',
+    error: null, nickname: '', nextUrl: '',
+  });
+}
+
+/** Token v adrese nesmie uniknúť cez cache, vyhľadávače ani hlavičku Referer. */
+router.use('/reset-hesla', (req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  next();
+});
+
+const renderResetForm = (res, token, { error = null, status = 200, valid = true } = {}) =>
+  res.status(status).render('auth/reset', {
+    title: 'Nové heslo', metaRobots: 'noindex', token, error, valid,
+    minPasswordLength: auth.MIN_PASSWORD_LENGTH,
+  });
+
+router.get('/reset-hesla/:token', async (req, res, next) => {
+  try {
+    const user = await auth.findUserByResetToken(req.params.token);
+    return renderResetForm(res, req.params.token, { valid: !!user, status: user ? 200 : 410 });
+  } catch (e) { return next(e); }
+});
+
+router.post('/reset-hesla/:token', loginLimiter, async (req, res, next) => {
+  try {
+    const { token } = req.params;
+    const user = await auth.findUserByResetToken(token);
+    if (!user) return renderResetForm(res, token, { valid: false, status: 410 });
+
+    const { password, password2 } = req.body;
+    const error =
+      auth.validatePassword(password) || (password !== password2 ? 'Heslá sa nezhodujú.' : null);
+    if (error) return renderResetForm(res, token, { error, status: 400 });
+
+    await auth.changePassword(user.id, password);
+    log.info('password reset by e-mail succeeded', { userId: user.id });
+    return renderPasswordChanged(res);
+  } catch (e) { return next(e); }
+});
+
+// Časté „slovenské“ adresy
+router.get('/registracia', (req, res) => res.redirect(301, '/register'));
 
 module.exports = router;

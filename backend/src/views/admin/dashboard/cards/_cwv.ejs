@@ -1,5 +1,13 @@
+<% if (!s.pageSpeed.data) { %>
+<%- include('_integration-empty', { source: s.pageSpeed, envVar: 'PAGESPEED_API_KEY' }) %>
+<% } else {
+  const d = s.pageSpeed.data;
+  const grade = (v, good, poor) => (v === null ? '' : v <= good ? 'ok' : v <= poor ? 'warn' : 'bad');
+%>
 <div class="stat-cwv">
-  <div><span class="cwv-l">LCP</span><span class="cwv-v ok">1.2s</span></div>
-  <div><span class="cwv-l">INP</span><span class="cwv-v ok">142ms</span></div>
-  <div><span class="cwv-l">CLS</span><span class="cwv-v warn">0.08</span></div>
+  <div><span class="cwv-l">LCP</span><span class="cwv-v <%= grade(d.lcpMs, 2500, 4000) %>"><%= d.lcpMs === null ? '—' : (d.lcpMs / 1000).toFixed(1) + ' s' %></span></div>
+  <div><span class="cwv-l">INP</span><span class="cwv-v <%= grade(d.inpMs, 200, 500) %>"><%= d.inpMs === null ? '—' : Math.round(d.inpMs) + ' ms' %></span></div>
+  <div><span class="cwv-l">CLS</span><span class="cwv-v <%= grade(d.cls, 0.1, 0.25) %>"><%= d.cls === null ? '—' : d.cls.toFixed(2) %></span></div>
 </div>
+<div class="stat-empty"><%= d.fromVisitors ? 'Od skutočných návštevníkov' : 'Laboratórne meranie, INP chýba' %></div>
+<% } %>

@@ -21,6 +21,22 @@
 const db = require('../db');
 const log = require('../logger');
 const { safeExternalUrl } = require('../utils/url');
+const { normalizeEan } = require('../utils/ean');
+const { parseNumber } = require('../utils/ranking-score');
+
+/** Fotka produktu musí existovať, inak by uloženie padlo na cudzom kľúči. */
+async function mediaError(raw) {
+  if (!raw) return null;
+  const media = await db('media')
+    .where('id', Number(raw) || 0)
+    .first('id');
+  return media ? null : 'Obrázok s týmto ID neexistuje.';
+}
+
+const scoreError = (raw) => {
+  const n = parseNumber(raw);
+  return n !== null && (n < 0 || n > 10) ? 'Celkové skóre musí byť 0–10.' : null;
+};
 
 module.exports = function mountItemRoutes(router) {
   // =========================================================================
@@ -33,11 +49,20 @@ module.exports = function mountItemRoutes(router) {
       if (!ranking) return res.status(404).json({ error: 'Rebríček nenájdený.' });
 
       const articleId = req.body.article_id ? Number(req.body.article_id) : null;
-      const customName = String(req.body.custom_name || '').trim() || null;
-      const customBrand = String(req.body.custom_brand || '').trim() || null;
-      const overrideScore = req.body.override_score ? parseFloat(req.body.override_score) : null;
+      const customName =
+        String(req.body.custom_name || '')
+          .trim()
+          .slice(0, 200) || null;
+      const customBrand =
+        String(req.body.custom_brand || '')
+          .trim()
+          .slice(0, 100) || null;
+      const overrideScore = parseNumber(req.body.override_score);
 
       // Validácia
+      const inputError =
+        scoreError(req.body.override_score) || (await mediaError(req.body.cover_media_id));
+      if (inputError) return res.status(400).json({ error: inputError });
       if (!articleId && !customName) {
         return res.status(400).json({ error: 'Vyber článok alebo zadaj názov produktu.' });
       }
@@ -74,6 +99,7 @@ module.exports = function mountItemRoutes(router) {
         custom_brand: customBrand,
         cover_media_id: coverMediaId,
         custom_url: customUrl,
+        ean: normalizeEan(req.body.ean),
         override_score: overrideScore,
         manual_position: nextPos,
         added_at: new Date(),
@@ -90,8 +116,8 @@ module.exports = function mountItemRoutes(router) {
           valuesToInsert.push({
             ranking_item_id: itemId,
             criterion_id: c.id,
-            value_decimal: isNumeric ? parseFloat(req.body[key]) || null : null,
-            value_text: !isNumeric ? String(req.body[key]).trim() : null,
+            value_decimal: isNumeric ? parseNumber(req.body[key]) : null,
+            value_text: !isNumeric ? String(req.body[key]).trim().slice(0, 500) : null,
           });
         }
       }
@@ -102,6 +128,33 @@ module.exports = function mountItemRoutes(router) {
 
       log.info('ranking item added', { itemId, rankingId, articleId, customName });
       res.json({ ok: true, id: itemId });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // =========================================================================
+  // REORDER ITEMS (manual_position)
+  // =========================================================================
+  router.post('/:id/items/reorder', async (req, res, next) => {
+    try {
+      const rankingId = Number(req.params.id);
+      const order = req.body.order;
+      if (!Array.isArray(order)) return res.status(400).json({ error: 'Chýba pole order.' });
+
+      await db.transaction(async (trx) => {
+        for (let i = 0; i < order.length; i++) {
+          await trx('ranking_items')
+            .where('id', Number(order[i]))
+            .where('ranking_id', rankingId)
+            .update({ manual_position: i });
+        }
+      });
+
+      // Zapni admin_override ak ešte nie je
+      await db('rankings').where('id', rankingId).update({ admin_override: 1 });
+
+      res.json({ ok: true });
     } catch (err) {
       next(err);
     }
@@ -121,6 +174,10 @@ module.exports = function mountItemRoutes(router) {
         .first();
       if (!item) return res.status(404).json({ error: 'Položka nenájdená.' });
 
+      const inputError =
+        scoreError(req.body.override_score) || (await mediaError(req.body.cover_media_id));
+      if (inputError) return res.status(400).json({ error: inputError });
+
       // Update basic fields
       const updates = {};
       if (req.body.custom_name !== undefined)
@@ -131,9 +188,9 @@ module.exports = function mountItemRoutes(router) {
         updates.cover_media_id = req.body.cover_media_id ? Number(req.body.cover_media_id) : null;
       if (req.body.custom_url !== undefined)
         updates.custom_url = safeExternalUrl(req.body.custom_url);
+      if (req.body.ean !== undefined) updates.ean = normalizeEan(req.body.ean);
       if (req.body.override_score !== undefined) {
-        updates.override_score =
-          req.body.override_score !== '' ? parseFloat(req.body.override_score) : null;
+        updates.override_score = parseNumber(req.body.override_score);
       }
 
       if (Object.keys(updates).length > 0) {
@@ -147,11 +204,7 @@ module.exports = function mountItemRoutes(router) {
         if (req.body[key] === undefined) continue;
 
         const isNumeric = ['score_1_10', 'decimal', 'integer', 'price'].includes(c.field_type);
-        const valDecimal = isNumeric
-          ? req.body[key] !== ''
-            ? parseFloat(req.body[key])
-            : null
-          : null;
+        const valDecimal = isNumeric ? parseNumber(req.body[key]) : null;
         const valText = !isNumeric
           ? req.body[key] !== ''
             ? String(req.body[key]).trim()
@@ -208,33 +261,6 @@ module.exports = function mountItemRoutes(router) {
       });
 
       log.info('ranking item deleted', { iid, rankingId });
-      res.json({ ok: true });
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  // =========================================================================
-  // REORDER ITEMS (manual_position)
-  // =========================================================================
-  router.post('/:id/items/reorder', async (req, res, next) => {
-    try {
-      const rankingId = Number(req.params.id);
-      const order = req.body.order;
-      if (!Array.isArray(order)) return res.status(400).json({ error: 'Chýba pole order.' });
-
-      await db.transaction(async (trx) => {
-        for (let i = 0; i < order.length; i++) {
-          await trx('ranking_items')
-            .where('id', Number(order[i]))
-            .where('ranking_id', rankingId)
-            .update({ manual_position: i });
-        }
-      });
-
-      // Zapni admin_override ak ešte nie je
-      await db('rankings').where('id', rankingId).update({ admin_override: 1 });
-
       res.json({ ok: true });
     } catch (err) {
       next(err);

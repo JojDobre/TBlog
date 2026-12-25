@@ -58,7 +58,10 @@
     var ths = table.querySelectorAll('.rtable-th--score');
     for (var i = 0; i < ths.length; i++) {
       if (ths[i].getAttribute('data-sort-col') === col) {
-        return parseFloat(cells[i].querySelector('.rtable-score-val').textContent) || 0;
+        // Zobrazený text je naformátovaný („5 000 mAh“), preto surová hodnota
+        var raw = cells[i].getAttribute('data-value');
+        if (raw === '') return -Infinity;
+        return isNaN(Number(raw)) ? raw : Number(raw);
       }
     }
     return 0;
@@ -121,7 +124,7 @@
           if (minVal === null) continue;
           var cell = r.querySelector('.rtable-score-cell[data-crit-index="' + idx + '"]');
           if (cell) {
-            var val = parseFloat(cell.querySelector('.rtable-score-val').textContent) || 0;
+            var val = parseFloat(cell.getAttribute('data-value')) || 0;
             if (val < minVal) {
               show = false;
               break;

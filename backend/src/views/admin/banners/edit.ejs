@@ -226,12 +226,13 @@
                 <div style="padding:14px; display:flex; flex-direction:column; gap:10px">
                   <div>
                     <label class="bz-art-field-label" for="bn-starts">Zobraziť od</label>
-                    <input type="datetime-local" id="bn-starts" name="starts_at" class="form-control form-control-sm" value="<%= banner.starts_at ? new Date(banner.starts_at).toISOString().slice(0,16) : '' %>">
+                    <input type="datetime-local" id="bn-starts" name="starts_at" class="form-control form-control-sm" value="<%= toDatetimeLocal(banner.starts_at) %>">
                     <div style="font-size:10px; color:var(--art-text-subtle); margin-top:2px">Prázdne = ihneď</div>
                   </div>
                   <div>
                     <label class="bz-art-field-label" for="bn-ends">Zobraziť do</label>
-                    <input type="datetime-local" id="bn-ends" name="ends_at" class="form-control form-control-sm" value="<%= banner.ends_at ? new Date(banner.ends_at).toISOString().slice(0,16) : '' %>">
+                    <input type="datetime-local" id="bn-ends" name="ends_at" class="form-control form-control-sm" value="<%= toDatetimeLocal(banner.ends_at) %>">
+                    <% if (errors.ends_at) { %><div class="invalid-feedback d-block"><%= errors.ends_at %></div><% } %>
                     <div style="font-size:10px; color:var(--art-text-subtle); margin-top:2px">Prázdne = navždy</div>
                   </div>
                 </div>
@@ -250,7 +251,7 @@
                 <i class="bi bi-trash3"></i> Nebezpečná zóna
               </div>
               <div style="padding:14px">
-                <form method="POST" action="/admin/banners/<%= banner.id %>/delete" data-confirm="Naozaj zmazať banner „<%= banner.name %>" ?">
+                <form method="POST" action="/admin/banners/<%= banner.id %>/delete" data-confirm="Naozaj zmazať banner „<%= banner.name %>“?">
                   <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                   <button class="bz-art-btn bz-art-btn-sm bz-art-btn-danger" style="width:100%">
                     <i class="bi bi-trash3"></i> Zmazať banner

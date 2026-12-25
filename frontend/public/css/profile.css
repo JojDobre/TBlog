@@ -776,12 +776,12 @@
    ========================================================================== */
 @media (max-width: 900px) {
   .profile-edit-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .profile-edit-sidebar {
     position: static;
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--s-4);
   }
 }
@@ -791,10 +791,10 @@
     padding: var(--s-6) var(--s-4) var(--s-16);
   }
   .profile-edit-sidebar {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .profile-field-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .profile-show-hero {
     flex-direction: column;
@@ -825,14 +825,14 @@
 /* --- Profile page --- */
 @media (max-width: 540px) {
   .profile-public-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .profile-meta-row {
     flex-direction: column;
     gap: 8px;
   }
   .profile-social-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .profile-nav {
     overflow-x: auto;
@@ -847,13 +847,13 @@
 
 @media (max-width: 900px) {
   .profile-public-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .profile-edit-sidebar {
     position: static;
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--s-4);
   }
   .profile-meta-row {
@@ -861,7 +861,7 @@
     gap: 8px;
   }
   .profile-social-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .profile-nav {
     overflow-x: auto;

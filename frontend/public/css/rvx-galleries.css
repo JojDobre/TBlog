@@ -505,7 +505,7 @@
     flex: 0 0 280px;
   }
   .rv-gal-compare {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .rv-gal-modes {
     grid-template-columns: repeat(2, 1fr);
@@ -533,7 +533,7 @@
     flex: 0 0 240px;
   }
   .rv-gal-modes {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .rv-gal-grid {
     grid-template-columns: 1fr 1fr;
@@ -543,7 +543,7 @@
     grid-row: span 1;
   }
   .rv-gal-samples {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .rv-gal-sample:first-child {
     grid-column: span 1;

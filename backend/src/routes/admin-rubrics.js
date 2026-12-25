@@ -20,6 +20,7 @@ const express = require('express');
 
 const db = require('../db');
 const log = require('../logger');
+const { recordSlugChange } = require('../utils/slug-redirects');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { generateToken } = require('../middleware/csrf');
 const {
@@ -230,6 +231,7 @@ router.post('/:id', async (req, res, next) => {
       display_order: value.display_order,
     });
 
+    await recordSlugChange('rubric', id, existing.slug, finalSlug);
     log.info('rubric updated', { id, slug: finalSlug, userId: req.user.id });
     res.redirect('/admin/rubrics?updated=1');
   } catch (err) {

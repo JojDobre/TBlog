@@ -6,8 +6,7 @@
  *   GET  /admin/login            — login form
  *   POST /admin/login            — overenie, set session, redirect
  *   POST /admin/logout           — destroy session, redirect na login
- *   GET  /admin/forgot           — password reset (krok 1: nickname)
- *   POST /admin/forgot           — reset (krok 1 alebo 2 podľa session)
+ *   GET  /admin/forgot           — ako obnoviť heslo redakčného účtu
  *
  * Po týchto rutoch nasleduje auth gate (requireAuth + requireRole), takže
  * všetko ďalšie (dashboard atď.) vyžaduje prihláseného admina alebo editora.
@@ -26,25 +25,12 @@ const { loginLimiter } = require('../middleware/rate-limits');
 const config = require('../../../config');
 const bannerStatsUtil = require('../utils/banner-stats');
 const { loadDashboardStats, fmt } = require('../utils/dashboard-stats');
+const siteSettings = require('../utils/settings');
+const { safeColor } = require('../utils/theme');
+const loginFlow = require('../utils/login-flow');
+const mailer = require('../utils/mailer');
 
 const router = express.Router();
-
-// =============================================================================
-// Pomocné funkcie
-// =============================================================================
-
-/**
- * Validuje URL pre redirect po prihlásení (ochrana pred open redirect).
- * Akceptuje len lokálne URL začínajúce /admin/.
- */
-function safeNextUrl(value, fallback = '/admin/dashboard') {
-  if (typeof value !== 'string' || !value) return fallback;
-  if (!value.startsWith('/admin/')) return fallback;
-  if (value.startsWith('/admin/login') || value.startsWith('/admin/logout')) {
-    return fallback;
-  }
-  return value;
-}
 
 // =============================================================================
 // LOGIN
@@ -52,8 +38,8 @@ function safeNextUrl(value, fallback = '/admin/dashboard') {
 
 router.get('/login', (req, res) => {
   // Ak je user už prihlásený a má prístup → rovno do dashboardu
-  if (req.user && (req.user.role === 'admin' || req.user.role === 'editor')) {
-    return res.redirect(safeNextUrl(req.query.next));
+  if (req.user && loginFlow.isStaff(req.user)) {
+    return res.redirect(loginFlow.redirectAfterLogin(req.user, req.query.next));
   }
 
   res.render('admin/auth/login', {
@@ -98,36 +84,7 @@ router.post('/login', loginLimiter, async (req, res, next) => {
       });
     }
 
-    // Anti session-fixation — po prihlásení vygeneruj nové sid
-    req.session.regenerate((regenErr) => {
-      if (regenErr) {
-        log.error('session regenerate failed', { err: regenErr.message });
-        return next(regenErr);
-      }
-
-      req.session.userId = result.user.id;
-
-      // Update last_login_at — best-effort, neblokuje
-      db('users')
-        .where('id', result.user.id)
-        .update({ last_login_at: db.fn.now() })
-        .catch((err) => log.warn('last_login_at update failed', { err: err.message }));
-
-      log.info('user logged in', {
-        userId: result.user.id,
-        nickname: result.user.nickname,
-        role: result.user.role,
-      });
-
-      // Save session before redirect (regenerate je async)
-      req.session.save((saveErr) => {
-        if (saveErr) {
-          log.error('session save failed', { err: saveErr.message });
-          return next(saveErr);
-        }
-        res.redirect(safeNextUrl(nextUrl));
-      });
-    });
+    return res.redirect(await loginFlow.afterPassword(req, result.user, nextUrl));
   } catch (err) {
     next(err);
   }
@@ -148,160 +105,15 @@ router.post('/logout', (req, res) => {
 });
 
 // =============================================================================
-// FORGOT PASSWORD (cez bezpečnostnú otázku)
+// FORGOT PASSWORD
+// Redakčné účty sa bezpečnostnou otázkou obnoviť nedajú. S e-mailovou službou
+// slúži spoločný /forgot, bez nej stránka vypíše, čo robiť.
 // =============================================================================
 
-const RESET_MAX_ATTEMPTS = 3;
-
 router.get('/forgot', (req, res) => {
-  // čistý začiatok — zruš predchádzajúci stav
-  if (req.session) delete req.session.passwordReset;
-
-  res.render('admin/auth/forgot', {
-    title: 'Zabudnuté heslo',
-    step: 'identify',
-    error: null,
-    info: null,
-    nickname: '',
-    question: null,
-    minPasswordLength: auth.MIN_PASSWORD_LENGTH,
-  });
+  if (mailer.isEnabled()) return res.redirect('/forgot');
+  return res.render('admin/auth/forgot', { title: 'Zabudnuté heslo' });
 });
-
-router.post('/forgot', loginLimiter, async (req, res, next) => {
-  try {
-    const reset = req.session.passwordReset;
-
-    // ---------------------------------------------------------- KROK 2: reset
-    if (reset && reset.userId) {
-      const { answer, password, password2 } = req.body;
-
-      // 2a. validuj heslo
-      const pwErr = auth.validatePassword(password);
-      if (pwErr) {
-        return renderResetStep(res, reset, pwErr);
-      }
-      if (password !== password2) {
-        return renderResetStep(res, reset, 'Heslá sa nezhodujú.');
-      }
-      if (typeof answer !== 'string' || !answer.trim()) {
-        return renderResetStep(res, reset, 'Zadaj odpoveď na otázku.');
-      }
-
-      // 2b. over odpoveď
-      const okAnswer = await auth.verifySecurityAnswer(reset.userId, answer);
-      if (!okAnswer) {
-        reset.attemptsRemaining = (reset.attemptsRemaining || 0) - 1;
-
-        if (reset.attemptsRemaining <= 0) {
-          delete req.session.passwordReset;
-          return res.status(401).render('admin/auth/forgot', {
-            title: 'Zabudnuté heslo',
-            step: 'identify',
-            error: 'Príliš veľa nesprávnych odpovedí. Začni odznova.',
-            info: null,
-            nickname: '',
-            question: null,
-            minPasswordLength: auth.MIN_PASSWORD_LENGTH,
-          });
-        }
-
-        return renderResetStep(
-          res,
-          reset,
-          `Nesprávna odpoveď. Zostávajúce pokusy: ${reset.attemptsRemaining}`
-        );
-      }
-
-      // 2c. zmena hesla
-      await auth.changePassword(reset.userId, password);
-      log.info('password reset succeeded', { userId: reset.userId });
-
-      delete req.session.passwordReset;
-
-      return res.render('admin/auth/login', {
-        title: 'Prihlásenie',
-        info: 'Heslo bolo zmenené. Prihlás sa novým heslom.',
-        error: null,
-        nickname: '',
-        nextUrl: '',
-      });
-    }
-
-    // ---------------------------------------------- KROK 1: nickname → otázka
-    const { nickname } = req.body;
-    if (typeof nickname !== 'string' || !nickname.trim()) {
-      return res.status(400).render('admin/auth/forgot', {
-        title: 'Zabudnuté heslo',
-        step: 'identify',
-        error: 'Zadaj svoj nickname.',
-        info: null,
-        nickname: '',
-        question: null,
-        minPasswordLength: auth.MIN_PASSWORD_LENGTH,
-      });
-    }
-
-    const user = await db('users').where('nickname', nickname.trim()).first();
-    // Nevyzraďujeme či účet existuje — vraciame všeobecnú chybu.
-    // Ale zároveň povoľujeme reset len pre admin/editor (readers idú vlastným flow).
-    if (!user || user.is_banned || (user.role !== 'admin' && user.role !== 'editor')) {
-      return res.status(401).render('admin/auth/forgot', {
-        title: 'Zabudnuté heslo',
-        step: 'identify',
-        error: 'Účet sa nedá obnoviť.',
-        info: null,
-        nickname: '',
-        question: null,
-        minPasswordLength: auth.MIN_PASSWORD_LENGTH,
-      });
-    }
-
-    const question = await auth.getSecurityQuestion(user.id);
-    if (!question) {
-      return res.status(401).render('admin/auth/forgot', {
-        title: 'Zabudnuté heslo',
-        step: 'identify',
-        error: 'Tento účet nemá nastavenú bezpečnostnú otázku.',
-        info: null,
-        nickname: '',
-        question: null,
-        minPasswordLength: auth.MIN_PASSWORD_LENGTH,
-      });
-    }
-
-    req.session.passwordReset = {
-      userId: user.id,
-      nickname: user.nickname,
-      question,
-      attemptsRemaining: RESET_MAX_ATTEMPTS,
-    };
-
-    res.render('admin/auth/forgot', {
-      title: 'Zabudnuté heslo',
-      step: 'reset',
-      error: null,
-      info: null,
-      nickname: user.nickname,
-      question,
-      minPasswordLength: auth.MIN_PASSWORD_LENGTH,
-    });
-  } catch (err) {
-    next(err);
-  }
-});
-
-function renderResetStep(res, reset, error) {
-  return res.status(400).render('admin/auth/forgot', {
-    title: 'Zabudnuté heslo',
-    step: 'reset',
-    error,
-    info: null,
-    nickname: reset.nickname,
-    question: reset.question,
-    minPasswordLength: auth.MIN_PASSWORD_LENGTH,
-  });
-}
 
 // =============================================================================
 // AUTH GATE — všetko nižšie vyžaduje prihláseného admina alebo editora
@@ -320,8 +132,8 @@ router.get('/', (req, res) => {
 // =============================================================================
 
 router.get('/dashboard', async (req, res, next) => {
-  const bannerStats = await bannerStatsUtil.getDashboardStats();
   try {
+    const bannerStats = await bannerStatsUtil.getDashboardStats();
     const [articles, comments, media, visits24h] = await Promise.all([
       db('articles')
         .count({ c: '*' })
@@ -394,7 +206,10 @@ router.get('/settings', requireRole('admin'), async (req, res, next) => {
     res.render('admin/settings/index', {
       title: 'Nastavenia',
       groups,
-      success: req.query.saved === '1' ? 'Nastavenia uložené.' : null,
+      flash: {
+        success: req.query.saved === '1' ? 'Nastavenia uložené.' : null,
+        err: req.query.err || null,
+      },
     });
   } catch (err) {
     next(err);
@@ -403,21 +218,29 @@ router.get('/settings', requireRole('admin'), async (req, res, next) => {
 
 router.post('/settings', requireRole('admin'), async (req, res, next) => {
   try {
+    const accent = String(req.body.s_accent_color || '').trim();
+    if (accent && !safeColor(accent)) {
+      return res.redirect(
+        '/admin/settings?err=' + encodeURIComponent('Accent farba nie je platná.')
+      );
+    }
     const rows = await db('settings').select('key', 'value_type');
     for (const r of rows) {
       const raw = req.body['s_' + r.key];
-      if (raw === undefined) continue;
-      let val = String(raw).trim();
+      // Vypnutý prepínač prehliadač vôbec nepošle
+      if (raw === undefined && r.value_type !== 'bool') continue;
+      let val = String(raw ?? '').trim();
+      if (r.value_type === 'int') val = String(Math.max(0, parseInt(val, 10) || 0) || '');
+      if (r.key === 'theme_default' && !['light', 'dark', 'auto'].includes(val)) val = 'dark';
       if (r.value_type === 'bool') val = raw === '1' || raw === 'on' ? '1' : '0';
       await db('settings')
         .where('key', r.key)
         .update({ value: val || null });
     }
-    // Clear cached settings
-    if (global.__bzSettingsCache) global.__bzSettingsCache = null;
-    res.redirect('/admin/settings?saved=1');
+    siteSettings.clear();
+    return res.redirect('/admin/settings?saved=1');
   } catch (err) {
-    next(err);
+    return next(err);
   }
 });
 
@@ -444,21 +267,43 @@ router.get('/navigation', requireRole('admin'), async (req, res, next) => {
   }
 });
 
+/** Pole objektov z JSON; menu číta hlavička každej stránky, preto nič iné nepustíme. */
+function parseList(raw) {
+  try {
+    const value = JSON.parse(raw || '[]');
+    return Array.isArray(value) ? value.filter((v) => v && typeof v === 'object') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Odkazy s názvom a cestou na webe, kotvou alebo adresou http(s), mailto či tel. */
+function cleanLinks(links) {
+  return (Array.isArray(links) ? links : [])
+    .filter((l) => l && typeof l === 'object')
+    .map((l) => ({ href: String(l.href || '').trim(), label: String(l.label || '').trim() }))
+    .filter((l) => l.label && /^(\/|#|https?:\/\/|mailto:|tel:)/i.test(l.href));
+}
+
 router.post('/navigation', requireRole('admin'), async (req, res, next) => {
   try {
+    const sections = parseList(req.body.footer_sections).map((s) => ({
+      title: String(s.title || '').trim(),
+      links: cleanLinks(s.links),
+    }));
     await db('settings')
       .where('key', 'nav_links')
-      .update({ value: req.body.nav_links || '[]' });
+      .update({ value: JSON.stringify(cleanLinks(parseList(req.body.nav_links))) });
     await db('settings')
       .where('key', 'footer_sections')
-      .update({ value: req.body.footer_sections || '[]' });
+      .update({ value: JSON.stringify(sections) });
     await db('settings')
       .where('key', 'footer_tagline')
       .update({ value: req.body.footer_tagline || '' });
     await db('settings')
       .where('key', 'footer_description')
       .update({ value: req.body.footer_description || '' });
-    if (global.__bzSettingsCache) global.__bzSettingsCache = null;
+    siteSettings.clear();
     res.redirect('/admin/navigation?saved=1');
   } catch (err) {
     next(err);

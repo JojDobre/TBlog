@@ -13,7 +13,12 @@
 
   function switchType(val) {
     panels.forEach(function (p) {
-      if (p.getAttribute('data-type-panel') === val) {
+      var on = p.getAttribute('data-type-panel') === val;
+      // Skryté pole s neplatnou hodnotou by inak potichu zablokovalo odoslanie
+      p.querySelectorAll('input, textarea, select').forEach(function (inp) {
+        inp.disabled = !on;
+      });
+      if (on) {
         p.removeAttribute('hidden');
         p.style.display = '';
       } else {
@@ -31,6 +36,7 @@
         l.style.borderColor = 'var(--art-border)';
       }
     });
+    if (val === 'template' && tplSelect) switchTemplate(tplSelect.value);
   }
 
   // Klik na label aj na radio
@@ -85,8 +91,5 @@
   var checked = document.querySelector('[data-type-radio]:checked');
   if (checked) {
     switchType(checked.value);
-  }
-  if (tplSelect && tplSelect.value) {
-    switchTemplate(tplSelect.value);
   }
 })();

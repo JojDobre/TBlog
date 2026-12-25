@@ -43,9 +43,9 @@ function parseId(val) {
 
 // Tab definície
 const TABS = [
-  { key: 'all',      label: 'Všetky',      filter: {} },
-  { key: 'reported', label: 'Nahlásené',   filter: { reported: true } },
-  { key: 'deleted',  label: 'Zmazané',     filter: { deleted: true } },
+  { key: 'all', label: 'Všetky', filter: {} },
+  { key: 'reported', label: 'Nahlásené', filter: { reported: true } },
+  { key: 'deleted', label: 'Zmazané', filter: { deleted: true } },
 ];
 
 // ---------------------------------------------------------------------------
@@ -55,7 +55,9 @@ const TABS = [
 router.get('/', async (req, res, next) => {
   try {
     const tab = TABS.find((t) => t.key === req.query.tab) || TABS[0];
-    const q = String(req.query.q || '').trim().slice(0, 200);
+    const q = String(req.query.q || '')
+      .trim()
+      .slice(0, 200);
     const articleFilter = req.query.article ? Number(req.query.article) : null;
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
     const offset = (page - 1) * PER_PAGE;
@@ -75,8 +77,11 @@ router.get('/', async (req, res, next) => {
       }
       if (q) {
         qb.where(function () {
-          this.where('comments.content', 'like', `%${q}%`)
-            .orWhere('users.nickname', 'like', `%${q}%`);
+          this.where('comments.content', 'like', `%${q}%`).orWhere(
+            'users.nickname',
+            'like',
+            `%${q}%`
+          );
         });
       }
       if (articleFilter) {
@@ -88,7 +93,9 @@ router.get('/', async (req, res, next) => {
     // Count
     const countRow = await buildWhere(
       db('comments').leftJoin('users', 'comments.user_id', 'users.id')
-    ).count({ c: '*' }).first();
+    )
+      .count({ c: '*' })
+      .first();
     const total = Number(countRow.c);
     const totalPages = Math.max(1, Math.ceil(total / PER_PAGE));
 
@@ -105,6 +112,7 @@ router.get('/', async (req, res, next) => {
         'comments.parent_id',
         'comments.content',
         'comments.is_deleted_by_admin',
+        'comments.deleted_at',
         'comments.created_at',
         'comments.updated_at',
         'users.nickname',
@@ -133,7 +141,10 @@ router.get('/', async (req, res, next) => {
 
     // Tab counts
     const counts = {};
-    counts.all = await db('comments').count({ c: '*' }).first().then((r) => Number(r.c));
+    counts.all = await db('comments')
+      .count({ c: '*' })
+      .first()
+      .then((r) => Number(r.c));
     counts.reported = await db('comment_reports')
       .where('is_resolved', false)
       .countDistinct({ c: 'comment_id' })
@@ -149,9 +160,7 @@ router.get('/', async (req, res, next) => {
     const comments = rows.map((r) => ({
       ...r,
       reports_count: reportsMap.get(r.id) || 0,
-      content_short: r.content
-        ? r.content.slice(0, 150) + (r.content.length > 150 ? '…' : '')
-        : '',
+      content_short: r.content ? r.content.slice(0, 150) + (r.content.length > 150 ? '…' : '') : '',
     }));
 
     res.render('admin/comments/index', {
@@ -185,7 +194,11 @@ router.post('/:id/toggle-delete', async (req, res, next) => {
     if (!comment) return res.redirect('/admin/comments?err=Komentár nenájdený');
 
     const newVal = !comment.is_deleted_by_admin;
-    await db('comments').where('id', id).update({ is_deleted_by_admin: newVal });
+    await db('comments').where('id', id).update({
+      is_deleted_by_admin: newVal,
+      // inak by stĺpec posunul ON UPDATE a komentár by sa označil ako upravený
+      updated_at: db.ref('updated_at'),
+    });
 
     log.info('admin comment toggle-delete', { id, deleted: newVal, adminId: req.user.id });
 

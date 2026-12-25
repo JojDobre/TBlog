@@ -25,6 +25,7 @@ async function loadArticleRankings(articleId) {
       'ranking_items.ranking_id',
       'ranking_items.override_score',
       'ranking_items.custom_brand',
+      'ranking_items.custom_name',
       'rankings.name as ranking_name',
       'rankings.slug as ranking_slug'
     );
@@ -91,14 +92,15 @@ async function saveArticleRankings(trx, articleId, body) {
   // 2. Upsert entries
   for (const entry of entries) {
     const rankingId = Number(entry.ranking_id);
-    let itemId = entry.item_id ? Number(entry.item_id) : null;
+    // ID z formulára neveríme — platí len položka patriaca tomuto článku
+    let itemId = existingMap.get(String(rankingId)) || null;
     const overrideScore = entry.override_score != null ? parseFloat(entry.override_score) : null;
     const values = entry.values || {};
 
     // Načítaj kritériá pre tento rebríček
     const criteria = await trx('ranking_criteria').where('ranking_id', rankingId);
 
-    if (itemId && existingMap.has(String(rankingId))) {
+    if (itemId) {
       // UPDATE existujúceho
       await trx('ranking_items')
         .where('id', itemId)
@@ -177,4 +179,21 @@ async function saveArticleRankings(trx, articleId, body) {
   }
 }
 
-module.exports = { loadArticleRankings, saveArticleRankings };
+/** Rebríčky pre formulár po chybe: to, čo redaktor odoslal, inak uložený stav. */
+async function previewArticleRankings(articleId, body) {
+  const entries = parseRankingJson(body);
+  if (!entries) return loadArticleRankings(articleId);
+  const names = await db('rankings')
+    .whereIn('id', entries.map((e) => Number(e.ranking_id)).filter(Number.isInteger))
+    .select('id', 'name', 'slug');
+  const byId = new Map(names.map((r) => [Number(r.id), r]));
+  return entries
+    .filter((e) => byId.has(Number(e.ranking_id)))
+    .map((e) => ({
+      ...e,
+      ranking_name: byId.get(Number(e.ranking_id)).name,
+      ranking_slug: byId.get(Number(e.ranking_id)).slug,
+    }));
+}
+
+module.exports = { loadArticleRankings, saveArticleRankings, previewArticleRankings };

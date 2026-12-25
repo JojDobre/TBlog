@@ -15,17 +15,16 @@ router.use(requireAuth());
 router.use(requireRole('admin', 'editor'));
 const db = require('../db');
 const log = require('../logger');
-const { generateToken } = require('../middleware/csrf');
 
 // =========================================================================
 // BROADCAST — GET
 // =========================================================================
 
-router.get('/broadcast', async (req, res, next) => {
+router.get('/broadcast', requireRole('admin'), async (req, res, next) => {
   try {
     const userCount = await db('users')
       .where('is_banned', false)
-      .whereNot('role', 'admin')
+      .whereNot('id', req.user.id)
       .count({ c: '*' })
       .first();
 
@@ -49,15 +48,8 @@ router.get('/broadcast', async (req, res, next) => {
 // BROADCAST — POST
 // =========================================================================
 
-router.post('/broadcast', async (req, res, next) => {
+router.post('/broadcast', requireRole('admin'), async (req, res, next) => {
   try {
-    // Len admin
-    if (req.user.role !== 'admin') {
-      return res.redirect(
-        '/admin/messages/broadcast?err=' + encodeURIComponent('Len admin môže posielať broadcast.')
-      );
-    }
-
     const content = String(req.body.content || '').trim();
     if (!content) {
       return res.redirect(
@@ -142,7 +134,9 @@ router.post('/:id/reply', async (req, res, next) => {
     const msg = await db('contact_messages').where('id', id).first();
     if (!msg) return res.redirect('/admin/messages?err=' + encodeURIComponent('Správa nenájdená.'));
 
-    const replyContent = String(req.body.reply || '').trim();
+    const replyContent = String(req.body.reply || '')
+      .trim()
+      .slice(0, 5000);
     if (!replyContent) {
       return res.redirect(
         '/admin/messages/' + id + '?err=' + encodeURIComponent('Odpoveď nemôže byť prázdna.')
@@ -185,22 +179,16 @@ router.post('/:id/reply', async (req, res, next) => {
         { conversation_id: convId, user_id: req.user.id },
         { conversation_id: convId, user_id: recipient.id },
       ]);
-
-      // Vlož pôvodnú kontaktnú správu ako prvú správu
-      const originalContent = (msg.subject ? '[' + msg.subject + '] ' : '') + msg.message;
-      await db('messages').insert({
-        conversation_id: convId,
-        sender_id: recipient.id,
-        content: originalContent,
-        is_system: false,
-      });
     }
 
-    // Vlož admin odpoveď
+    // E-mail vo formulári si mohol ktokoľvek vymyslieť, preto pôvodný text len
+    // citujeme a nikdy ho nevkladáme ako správu od príjemcu
+    const quoted = msg.message.length > 500 ? msg.message.slice(0, 500) + '…' : msg.message;
+    const intro = contactConv ? '' : `Odpoveď na správu z kontaktného formulára: „${quoted}“\n\n`;
     await db('messages').insert({
       conversation_id: convId,
       sender_id: req.user.id,
-      content: replyContent,
+      content: intro + replyContent,
       is_system: false,
     });
 
@@ -323,7 +311,10 @@ router.get('/:id', async (req, res, next) => {
       pageTitle: 'Správa #' + id,
       msg,
       csrfToken: res.locals.csrfToken,
-      replied: !!req.query.replied,
+      flash: {
+        replied: !!req.query.replied,
+        err: req.query.err ? String(req.query.err) : null,
+      },
     });
   } catch (err) {
     next(err);

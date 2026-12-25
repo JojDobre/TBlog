@@ -66,7 +66,7 @@
           <a href="/admin/media" class="dash-action-btn"><i class="bi bi-images"></i> Médiá</a>
           <a href="/admin/comments" class="dash-action-btn"><i class="bi bi-chat-dots"></i> Komentáre</a>
           <a href="/admin/templates" class="dash-action-btn"><i class="bi bi-file-earmark-text"></i> Šablóny</a>
-          <a href="/admin/settings" class="dash-action-btn"><i class="bi bi-gear"></i> Nastavenia</a>
+          <% if (user.role === 'admin') { %><a href="/admin/settings" class="dash-action-btn"><i class="bi bi-gear"></i> Nastavenia</a><% } %>
           <a href="/admin/stats" class="dash-action-btn"><i class="bi bi-graph-up"></i> Štatistiky</a>
         </div>
 

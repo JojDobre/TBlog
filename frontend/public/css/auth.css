@@ -544,7 +544,7 @@
 /* --- Responsive -------------------------------------------------------- */
 @media (max-width: 980px) {
   .auth-page .auth-wrap {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 24px;
     padding: var(--s-6) var(--s-4);
   }

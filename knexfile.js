@@ -18,6 +18,14 @@ const baseConnection = {
   timezone: config.db.timezone,
 };
 
+/**
+ * CURRENT_TIMESTAMP v DB sa riadi zónou spojenia. Aplikácia číta všetky dátumy
+ * ako UTC, preto si UTC vynútime aj tu (hosting máva server v SELČ).
+ */
+function useUtc(conn, done) {
+  conn.query("SET time_zone = '+00:00'", (err) => done(err, conn));
+}
+
 const baseKnex = {
   client: config.db.client,
   migrations: {
@@ -29,10 +37,7 @@ const baseKnex = {
     directory: config.paths.seeds,
     extension: 'js',
   },
-  pool: {
-    min: 2,
-    max: 10,
-  },
+  pool: { min: 2, max: 10, afterCreate: useUtc },
 };
 
 module.exports = {
@@ -46,24 +51,17 @@ module.exports = {
     ...baseKnex,
     connection: {
       ...baseConnection,
-      ssl: config.db.ssl ? { rejectUnauthorized: false } : undefined,
-    },
-    pool: {
-      min: 2,
-      max: 10,
+      ssl: config.db.ssl ? { rejectUnauthorized: config.db.sslVerify } : undefined,
     },
   },
 
-  // Test prostredie — používa sa neskôr, keď pridáme automatizované testy
+  // Test prostredie — npm test
   test: {
     ...baseKnex,
     connection: {
       ...baseConnection,
       database: config.db.database + '_test',
     },
-    pool: {
-      min: 1,
-      max: 5,
-    },
+    pool: { min: 1, max: 5, afterCreate: useUtc },
   },
 };

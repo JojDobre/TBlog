@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="sk" data-bs-theme="dark">
+<head>
+  <%- include('../partials/head', { title: title }) %>
+</head>
+<body class="bz-admin-body bz-art-page">
+  <%- include('../partials/sidebar', { currentPath: currentPath }) %>
+
+  <div class="bz-main">
+    <%- include('../partials/topbar', { pageTitle: pageTitle }) %>
+
+    <main class="bz-content">
+      <div class="bz-art-wrap">
+        <%- include('../partials/flash') %>
+
+        <div class="bz-art-header">
+          <div>
+            <h1 class="bz-art-header-title">Ceny z obchodov</h1>
+            <p class="bz-art-header-sub">Ceny sa párujú podľa kódu EAN, ktorý zadáš v bloku Kde kúpiť alebo pri produkte v rebríčku. Aktualizujú sa každých 6 hodín.</p>
+          </div>
+          <form method="POST" action="/admin/feeds/sync">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <button class="bz-art-btn" type="submit" <%= feeds.length ? '' : 'disabled' %>>
+              <i class="bi bi-arrow-repeat"></i> Aktualizovať ceny
+            </button>
+          </form>
+        </div>
+
+        <div class="bz-art-content-card" style="margin-bottom:20px">
+          <div class="bz-art-content-head"><span class="bz-art-content-title">Pridať feed</span></div>
+          <div class="bz-art-content-body">
+            <form method="POST" action="/admin/feeds" class="row g-3 align-items-end">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <div class="col-md-3">
+                <label class="bz-art-field-label" for="shop_name">Obchod</label>
+                <input class="form-control" id="shop_name" name="shop_name" maxlength="120" required value="<%= form.shop_name || '' %>" placeholder="napr. Alza">
+              </div>
+              <div class="col-md-7">
+                <label class="bz-art-field-label" for="feed_url">Adresa XML feedu (Heureka alebo Google Merchant)</label>
+                <input class="form-control" id="feed_url" name="feed_url" type="url" maxlength="1000" required value="<%= form.feed_url || '' %>" placeholder="https://…">
+              </div>
+              <div class="col-md-2">
+                <button class="bz-art-btn bz-art-btn-accent" type="submit">Pridať</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <% if (feeds.length) { %>
+        <div class="bz-art-table-wrap" style="margin-bottom:20px">
+          <table class="bz-art-table">
+            <thead><tr><th>Obchod</th><th>Stav</th><th>Nájdené produkty</th><th>Posledná aktualizácia</th><th style="text-align:right">Akcie</th></tr></thead>
+            <tbody>
+              <% feeds.forEach(f => { %>
+              <tr>
+                <td><strong><%= f.shop_name %></strong><br><span style="font-size:11px;color:var(--art-text-muted);word-break:break-all"><%= f.feed_url %></span></td>
+                <td>
+                  <span class="bz-art-badge bz-art-badge-<%= f.is_active ? 'published' : 'draft' %>"><%= f.is_active ? 'zapnutý' : 'vypnutý' %></span>
+                  <% if (f.last_error) { %><br><span style="font-size:11px;color:oklch(0.75 0.18 25)"><%= f.last_error %></span><% } %>
+                </td>
+                <td><%= f.matched_count %></td>
+                <td><%= f.last_synced_at ? new Date(f.last_synced_at).toLocaleString('sk-SK') : '—' %></td>
+                <td>
+                  <div class="bz-art-row-actions" style="justify-content:flex-end">
+                    <form method="POST" action="/admin/feeds/<%= f.id %>/toggle">
+                      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                      <button class="bz-art-btn bz-art-btn-sm" type="submit"><%= f.is_active ? 'Vypnúť' : 'Zapnúť' %></button>
+                    </form>
+                    <form method="POST" action="/admin/feeds/<%= f.id %>/delete" data-confirm="Zmazať feed <%= f.shop_name %> aj s jeho cenami?">
+                      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                      <button class="bz-art-btn bz-art-btn-sm bz-art-btn-danger" type="submit" title="Zmazať" aria-label="Zmazať"><i class="bi bi-trash"></i></button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </div>
+        <% } %>
+
+        <% if (offers.length) { %>
+        <div class="bz-art-table-wrap">
+          <table class="bz-art-table">
+            <thead><tr><th>Produkt</th><th>EAN</th><th>Obchod</th><th>Cena</th><th>Platná k</th></tr></thead>
+            <tbody>
+              <% offers.forEach(o => { %>
+              <tr>
+                <td><%= o.product_name %></td>
+                <td><%= o.ean %></td>
+                <td><%= o.shop_name %></td>
+                <td><%= o.priceText %></td>
+                <td><%= new Date(o.updated_at).toLocaleString('sk-SK') %></td>
+              </tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </div>
+        <% } %>
+      </div>
+    </main>
+  </div>
+
+  <%- include('../partials/scripts') %>
+</body>
+</html>

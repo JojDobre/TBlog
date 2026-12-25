@@ -1,3 +1,14 @@
+<%
+  const _settings = typeof siteSettings !== 'undefined' ? siteSettings : {};
+  const _theme = typeof siteTheme !== 'undefined' ? siteTheme : { css: '', defaultTheme: 'dark' };
+  const _abs = (path) => ((typeof canonicalUrl !== 'undefined' && canonicalUrl) ? new URL(path, canonicalUrl).href : path);
+  const _ogImage = (typeof ogImage !== 'undefined' && ogImage)
+    ? ogImage
+    : (_settings.og_default_image_path ? _abs('/uploads/' + _settings.og_default_image_path) : null);
+  // Admin môže vložiť celý <meta> tag alebo len kód z neho
+  const _gv = String(_settings.google_verification || '').trim();
+  const _googleVerification = (_gv.match(/content=["']([^"']+)["']/i) || [null, _gv.startsWith('<') ? '' : _gv])[1];
+%>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><%= (typeof title !== 'undefined' && title) ? title + ' · ' + appName : appName %></title>
@@ -12,8 +23,8 @@
   <meta property="og:title" content="<%= (typeof ogTitle !== 'undefined' && ogTitle) ? ogTitle : ((typeof title !== 'undefined' && title) ? title : appName) %>">
   <meta property="og:description" content="<%= (typeof ogDescription !== 'undefined' && ogDescription) ? ogDescription : ((typeof description !== 'undefined' && description) ? description : '') %>">
   <meta property="og:type" content="<%= (typeof ogType !== 'undefined' && ogType) ? ogType : 'website' %>">
-  <% if (typeof ogImage !== 'undefined' && ogImage) { %>
-  <meta property="og:image" content="<%= ogImage %>">
+  <% if (_ogImage) { %>
+  <meta property="og:image" content="<%= _ogImage %>">
   <% } %>
   <% if (typeof canonicalUrl !== 'undefined' && canonicalUrl) { %>
   <meta property="og:url" content="<%= canonicalUrl %>">
@@ -41,21 +52,21 @@
   <% } %>
 
   <%# === Twitter Card === %>
-  <meta name="twitter:card" content="<%= (typeof ogImage !== 'undefined' && ogImage) ? 'summary_large_image' : 'summary' %>">
+  <meta name="twitter:card" content="<%= _ogImage ? 'summary_large_image' : 'summary' %>">
   <meta name="twitter:title" content="<%= (typeof ogTitle !== 'undefined' && ogTitle) ? ogTitle : ((typeof title !== 'undefined' && title) ? title : appName) %>">
   <meta name="twitter:description" content="<%= (typeof ogDescription !== 'undefined' && ogDescription) ? ogDescription : ((typeof description !== 'undefined' && description) ? description : '') %>">
-  <% if (typeof ogImage !== 'undefined' && ogImage) { %>
-  <meta name="twitter:image" content="<%= ogImage %>">
+  <% if (_ogImage) { %>
+  <meta name="twitter:image" content="<%= _ogImage %>">
   <% } %>
 
   <%# === JSON-LD Structured Data === %>
   <% if (typeof jsonLd !== 'undefined' && jsonLd) { %>
   <script type="application/ld+json">
-    <%- JSON.stringify(jsonLd) %>
+    <%- JSON.stringify(jsonLd).replace(/</g, '\\u003c') %>
   </script>
   <% } %>
 
-  <script src="/js/theme.js"></script>
+  <script src="/js/theme.js" data-default="<%= _theme.defaultTheme %>"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -63,22 +74,30 @@
   <link rel="stylesheet" href="/css/rvx-blocks.css">
   <link rel="stylesheet" href="/css/rvx-galleries.css">
   <link rel="stylesheet" href="/css/responsive.css">
+  <% if (_theme.css) { %><style><%- _theme.css %></style><% } %>
 
   <% if (typeof csrfToken !== 'undefined' && csrfToken) { %>
   <meta name="csrf-token" content="<%= csrfToken %>">
   <% } %>
 
   <%# === Favicon === %>
+  <% if (_settings.site_favicon_path) { %>
+  <link rel="icon" href="/uploads/<%= _settings.site_favicon_path %>">
+  <link rel="apple-touch-icon" href="/uploads/<%= _settings.site_favicon_path %>">
+  <% } else { %>
   <link rel="icon" href="/img/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/img/favicon.svg">
+  <% } %>
 
   <%# === RSS === %>
   <link rel="alternate" type="application/rss+xml" title="<%= appName %> — RSS" href="/rss">
 
   <%# === Google Consent Mode + Analytics === %>
   <script src="/js/consent-mode.js"></script>
-  <% if (typeof siteSettings !== 'undefined' && siteSettings.analytics_html) { %>
-  <%- siteSettings.analytics_html %>
+  <%- _settings.analytics_html || '' %>
+  <%- _settings.ads_head_html || '' %>
+  <% if (_googleVerification) { %>
+  <meta name="google-site-verification" content="<%= _googleVerification %>">
   <% } %>
 
   <meta name="google-adsense-account" content="ca-pub-2155254098042019">

@@ -123,6 +123,11 @@
     }
   }
 
+  document.getElementById('crit-field-type')?.addEventListener('change', (e) => {
+    const numeric = ['score_1_10', 'decimal', 'integer', 'price'].includes(e.target.value);
+    document.getElementById('crit-color-fields').style.display = numeric ? '' : 'none';
+  });
+
   // Criteria event listeners
   document.getElementById('open-criterion-btn')?.addEventListener('click', openCriterionModal);
 
@@ -233,7 +238,6 @@
   function clearSelectedArticle() {
     hiddenArticleId.value = '';
     selectedDiv.innerHTML = '';
-    document.getElementById('item-custom-panel').style.display = 'block';
   }
 
   // Tab switching: Article vs Custom
@@ -303,6 +307,7 @@
       modal.querySelector('#edit-override-score').value = d.overrideScore || '';
       modal.querySelector('#edit-cover-media').value = d.coverMedia || '';
       modal.querySelector('#edit-custom-url').value = d.customUrl || '';
+      modal.querySelector('#edit-ean').value = d.ean || '';
 
       // Criterion values from data attributes
       modal.querySelectorAll('[data-edit-crit]').forEach((input) => {
@@ -329,8 +334,13 @@
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: fd.toString(),
       });
-      if (resp.ok) location.reload();
-      else alert('Chyba pri ukladaní.');
+      if (!resp.ok) {
+        const data = await resp.json().catch(() => ({}));
+        alert(data.error || 'Chyba pri ukladaní.');
+        return;
+      }
+      if (window.bzSaveItemOptions) await window.bzSaveItemOptions(itemId);
+      location.reload();
     } catch (err) {
       alert('Sieťová chyba.');
     }
@@ -362,66 +372,80 @@
   });
 
   // =========================================================================
-  // ITEMS — Drag & drop reorder
+  // Drag & drop poradie (kritériá aj položky)
   // =========================================================================
 
-  const itemsTbody = document.getElementById('items-tbody');
-  if (itemsTbody) {
-    let dragItem = null;
-    itemsTbody.querySelectorAll('tr[data-item-id]').forEach((tr) => {
-      const grip = tr.querySelector('.bi-grip-vertical');
-      if (!grip) return;
-      const cell = grip.closest('td');
-      cell.setAttribute('draggable', 'true');
-      cell.style.cursor = 'grab';
+  function sortableRows(tbody, idKey, url, onReorder) {
+    if (!tbody) return;
+    let dragged = null;
+    let orderBefore = '';
+    const rows = () => Array.from(tbody.children).filter((r) => r.dataset[idKey]);
+    const currentOrder = () => rows().map((r) => r.dataset[idKey]);
+
+    rows().forEach((tr) => {
+      const cell = tr.querySelector('.bi-grip-vertical')?.closest('td');
+      if (!cell) return;
+      cell.draggable = true;
       cell.addEventListener('dragstart', (e) => {
-        dragItem = tr;
+        dragged = tr;
+        orderBefore = currentOrder().join();
         tr.style.opacity = '0.4';
         e.dataTransfer.effectAllowed = 'move';
       });
-      cell.addEventListener('dragend', () => {
+      cell.addEventListener('dragend', async () => {
         tr.style.opacity = '';
-        dragItem = null;
+        dragged = null;
+        const order = currentOrder();
+        if (order.join() === orderBefore) return;
+        try {
+          const resp = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ _csrf: CSRF, order }),
+          });
+          if (!resp.ok) throw new Error('HTTP ' + resp.status);
+          if (onReorder) onReorder(rows());
+        } catch (err) {
+          console.error('reorder failed', err);
+          alert('Poradie sa nepodarilo uložiť.');
+          location.reload();
+        }
       });
     });
 
-    itemsTbody.addEventListener('dragover', (e) => {
+    tbody.addEventListener('dragover', (e) => {
+      if (!dragged) return;
       e.preventDefault();
-      e.dataTransfer.dropEffect = 'move';
-      const target = e.target.closest('tr[data-item-id]');
-      if (target && target !== dragItem && itemsTbody.contains(target)) {
-        const rect = target.getBoundingClientRect();
-        const after = e.clientY > rect.top + rect.height / 2;
-        itemsTbody.insertBefore(dragItem, after ? target.nextSibling : target);
-      }
+      const target = e.target.closest('tr');
+      if (!target || target === dragged || target.parentNode !== tbody) return;
+      const rect = target.getBoundingClientRect();
+      const after = e.clientY > rect.top + rect.height / 2;
+      tbody.insertBefore(dragged, after ? target.nextSibling : target);
     });
-
-    itemsTbody.addEventListener('drop', async (e) => {
-      e.preventDefault();
-      const rows = itemsTbody.querySelectorAll('tr[data-item-id]');
-      const order = Array.from(rows).map((r) => r.dataset.itemId);
-
-      // Update rank numbers visually
-      rows.forEach((r, i) => {
-        const num = r.querySelector('.item-rank-num');
-        if (num) num.textContent = i + 1;
-      });
-
-      try {
-        await fetch('/admin/rankings/' + RANKING_ID + '/items/reorder', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ _csrf: CSRF, order }),
-        });
-      } catch (err) {
-        console.error('reorder failed', err);
-      }
-    });
+    tbody.addEventListener('drop', (e) => e.preventDefault());
   }
+
+  sortableRows(
+    document.getElementById('criteria-tbody'),
+    'criterionId',
+    `/admin/rankings/${RANKING_ID}/criteria/reorder`
+  );
+  sortableRows(
+    document.getElementById('items-tbody'),
+    'itemId',
+    `/admin/rankings/${RANKING_ID}/items/reorder`,
+    (rows) => {
+      rows.forEach((r, i) => {
+        r.querySelector('.item-rank-num').textContent = i + 1;
+      });
+      // Server zapol ručné poradie; uloženie formulára ho nesmie vypnúť
+      document.getElementById('admin_override').checked = true;
+    }
+  );
 
   function esc(str) {
     const d = document.createElement('div');
     d.textContent = str;
-    return d.innerHTML;
+    return d.innerHTML.replace(/"/g, '&quot;');
   }
 })();

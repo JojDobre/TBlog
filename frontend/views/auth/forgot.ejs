@@ -31,7 +31,7 @@
             <span class="eyebrow">Reset hesla</span>
             <h1 class="h-2" style="margin:10px 0 8px; letter-spacing:-0.03em">Zabudol si heslo?</h1>
             <p style="margin:0; color:var(--text-muted); font-size:14px">
-              Nič strašné. Zadaj svoj nickname a zobrazíme ti bezpečnostnú otázku.
+              <%= byEmail ? 'Nič strašné. Zadaj nickname alebo e-mail a pošleme ti odkaz na nové heslo.' : 'Nič strašné. Zadaj svoj nickname a zobrazíme ti bezpečnostnú otázku.' %>
             </p>
           </div>
 
@@ -46,13 +46,13 @@
             <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
 
             <label class="auth-field">
-              <span class="auth-field-label">Nickname tvojho účtu</span>
+              <span class="auth-field-label"><%= byEmail ? 'Nickname alebo e-mail' : 'Nickname tvojho účtu' %></span>
               <div class="auth-input-wrap">
                 <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
                 <input type="text" id="nickname" name="nickname"
                        placeholder="tvoj_nick"
                        value="<%= nickname %>"
-                       required autofocus maxlength="64" />
+                       required autofocus maxlength="<%= byEmail ? 255 : 64 %>" />
               </div>
             </label>
 
@@ -62,6 +62,7 @@
             </button>
           </form>
 
+          <% if (!byEmail) { %>
           <div class="auth-help">
             <div class="auth-help-item">
               <span class="auth-help-num">01</span>
@@ -85,6 +86,7 @@
               </div>
             </div>
           </div>
+          <% } %>
 
         <% } else { %>
           <%# ======================== KROK 2: Otázka + nové heslo ======================== %>

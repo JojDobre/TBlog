@@ -9,6 +9,27 @@
 
 const db = require('../db');
 
+/** Podľa verzie databázy príde JSON stĺpec ako text alebo už ako objekt. */
+function parseTemplateData(value) {
+  if (typeof value !== 'string') return value || {};
+  try {
+    return JSON.parse(value) || {};
+  } catch {
+    return {};
+  }
+}
+
+/** Rozparsuje dáta šablón a k ID obrázka produktu doplní jeho cestu. */
+async function prepareBanners(banners) {
+  for (const b of banners) b._td = parseTemplateData(b.template_data);
+  const ids = banners.map((b) => Number(b._td.product_media_id)).filter((id) => id > 0);
+  if (ids.length === 0) return banners;
+  const rows = await db('media').whereIn('id', ids).select('id', 'medium_path', 'original_path');
+  const paths = new Map(rows.map((m) => [Number(m.id), m.medium_path || m.original_path]));
+  for (const b of banners) b._td.product_image = paths.get(Number(b._td.product_media_id)) || null;
+  return banners;
+}
+
 /**
  * Načíta 1 náhodný aktívny banner pre danú pozíciu.
  *
@@ -36,18 +57,7 @@ async function getRandomBanner(positionKey) {
 
   // Náhodný výber
   const banner = rows[Math.floor(Math.random() * rows.length)];
-
-  // Parsuj template_data
-  if (banner.template_data) {
-    try {
-      banner._td = JSON.parse(banner.template_data);
-    } catch (e) {
-      banner._td = {};
-    }
-  } else {
-    banner._td = {};
-  }
-
+  await prepareBanners([banner]);
   return banner;
 }
 
@@ -99,18 +109,10 @@ async function getBannersForPositions(positionKeys) {
       result[key] = null;
     } else {
       const banner = list[Math.floor(Math.random() * list.length)];
-      if (banner.template_data) {
-        try {
-          banner._td = JSON.parse(banner.template_data);
-        } catch (e) {
-          banner._td = {};
-        }
-      } else {
-        banner._td = {};
-      }
       result[key] = banner;
     }
   }
+  await prepareBanners(Object.values(result).filter(Boolean));
 
   return result;
 }
@@ -118,4 +120,5 @@ async function getBannersForPositions(positionKeys) {
 module.exports = {
   getRandomBanner,
   getBannersForPositions,
+  prepareBanners,
 };

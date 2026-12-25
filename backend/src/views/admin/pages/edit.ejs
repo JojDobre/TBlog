@@ -359,10 +359,6 @@
       <input type="text" class="form-control form-control-sm mb-2" data-field="title" placeholder="Nadpis CTA" maxlength="200">
       <textarea class="form-control form-control-sm mb-2" rows="2" data-field="text" placeholder="Text CTA" maxlength="500"></textarea>
       <input type="email" class="form-control form-control-sm mb-2" data-field="email" placeholder="Email" maxlength="255">
-      <div class="form-check">
-        <input type="checkbox" class="form-check-input" data-field="show_pgp">
-        <label class="form-check-label" style="font-size:12px; color:var(--art-text-muted)">Zobraziť PGP kľúč tlačidlo</label>
-      </div>
     </div>
   </template>
 
@@ -473,6 +469,7 @@
   </template>
 
   <%- include('../partials/scripts') %>
+  <script src="/admin/static/js/admin-media-picker.js" defer></script>
   <script src="/admin/static/js/admin-page-editor.js" defer></script>
 </body>
 </html>

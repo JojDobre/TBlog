@@ -8,7 +8,7 @@
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   gap: 0;
-  margin-top: var(--s-12);
+  margin: var(--s-12) 0 var(--s-6);
   border: 1px solid var(--border);
   border-radius: var(--r-xl);
   overflow: hidden;
@@ -1386,7 +1386,7 @@
   .rvx-related,
   .rvx-alts,
   .rvx-design {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   @media (max-width: 1024px) {
@@ -1419,7 +1419,7 @@
     }
   }
   .rvx-pricing {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .rvx-bench-row {
     grid-template-columns: 140px 1fr 80px;
@@ -1440,7 +1440,7 @@
   .rvx-software,
   .rvx-usecases,
   .rvx-hilo {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .rvx-keyspecs {
     grid-template-columns: 1fr 1fr;
@@ -1457,7 +1457,7 @@
     height: 120px;
   }
   .rvx-repair {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--s-5);
     justify-items: center;
     text-align: center;
@@ -1485,14 +1485,14 @@
     font-size: 11px;
   }
   .rvx-bat-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 4px;
   }
   .rvx-bat-bar {
     order: 3;
   }
   .rvx-editor-note {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .rvx-ph-labels {
     grid-template-columns: repeat(2, 1fr);
@@ -1513,7 +1513,7 @@
 }
 @media (max-width: 480px) {
   .rvx-quickstrip {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .rvx-keyspecs,
   .rvx-box,
@@ -1521,7 +1521,7 @@
   .rvx-sustain,
   .rvx-method,
   .rvx-accessories {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .rvx-radar-bars {
     grid-template-columns: repeat(2, 1fr);

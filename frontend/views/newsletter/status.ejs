@@ -1,14 +1,14 @@
 <!doctype html>
 <html lang="sk" data-theme="dark" data-density="comfortable" data-cardstyle="bordered">
 <head>
-  <%- include('../partials/head', { title: title, description: 'Newsletter odhlásenie' }) %>
+  <%- include('../partials/head', { title: title, description: '' }) %>
 </head>
 <body>
   <%- include('../partials/header', { currentPath: currentPath }) %>
 
   <main class="page">
     <div class="container" style="max-width:560px; padding:80px 20px; text-align:center">
-      <% if (success) { %>
+      <% if (ok) { %>
         <div style="width:64px; height:64px; border-radius:50%; background:oklch(0.3 0.08 155); display:flex; align-items:center; justify-content:center; margin:0 auto 24px">
           <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.17 155)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="20 6 9 17 4 12" />
@@ -21,9 +21,15 @@
           </svg>
         </div>
       <% } %>
-      <h1 class="h-2" style="margin:0 0 12px"><%= success ? 'Odhlásenie úspešné' : 'Ups' %></h1>
+      <h1 class="h-2" style="margin:0 0 12px"><%= heading %></h1>
       <p class="lead" style="color:var(--text-muted)"><%= message %></p>
-      <a href="/" class="btn btn-accent" style="margin-top:32px">Späť na hlavnú stránku</a>
+      <% if (action) { %>
+      <form method="POST" action="<%= action.url %>" style="margin-top:32px">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <button type="submit" class="btn btn-accent"><%= action.label %></button>
+      </form>
+      <% } %>
+      <a href="/" class="btn" style="margin-top:32px">Späť na hlavnú stránku</a>
     </div>
   </main>
 

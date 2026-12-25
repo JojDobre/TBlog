@@ -1,5 +1,7 @@
 (function () {
-  var t = localStorage.getItem('theme');
+  // Voľba návštevníka, inak predvolená téma z nastavení webu
+  var t = localStorage.getItem('theme') || document.currentScript.getAttribute('data-default');
+  if (t === 'auto') t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   document.documentElement.setAttribute('data-theme', t === 'light' ? 'light' : 'dark');
 })();
 

@@ -949,8 +949,9 @@
               { key: 'shop', ph: 'Obchod' },
               { key: 'price', ph: 'Cena', style: 'max-width:100px' },
               { key: 'url', ph: 'URL' },
+              { key: 'ean', ph: 'EAN (cena z feedu)', style: 'max-width:150px' },
             ],
-            { shop: '', price: '', url: '' }
+            { shop: '', price: '', url: '', ean: '' }
           );
           break;
         case 'rvx_faq':

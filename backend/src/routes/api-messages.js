@@ -16,8 +16,6 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const db = require('../db');
-const log = require('../logger');
-const { requireAuth, requireRole } = require('../middleware/auth');
 const { notifyNewMessage } = require('../utils/notifications');
 
 const router = express.Router();

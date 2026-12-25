@@ -15,6 +15,7 @@
   </div>
 
   <main class="profile-main">
+    <h1 class="sr-only">Môj profil</h1>
 
     <% if (success) { %>
     <div class="profile-alert profile-alert--success">
@@ -420,6 +421,23 @@
                 </button>
               </div>
             </form>
+          </div>
+        </section>
+
+        <%# ====================== 2FA ====================== %>
+        <section id="two-factor" class="profile-edit-card">
+          <div class="profile-edit-card-head">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="7" y="2" width="10" height="20" rx="2" />
+              <path d="M11 18h2" />
+            </svg>
+            <div>
+              <div class="profile-edit-card-title">Dvojfaktorové prihlásenie</div>
+              <p class="profile-edit-card-desc"><%= profile.totp_enabled_at ? 'Zapnuté. Pri prihlásení zadávaš aj kód z telefónu.' : 'Vypnuté. Zapni ho a samotné heslo na prihlásenie nebude stačiť.' %></p>
+            </div>
+          </div>
+          <div class="profile-edit-card-body">
+            <a href="/profil/2fa" class="btn btn-sm"><%= profile.totp_enabled_at ? 'Spravovať' : 'Zapnúť' %></a>
           </div>
         </section>
 

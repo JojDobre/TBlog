@@ -12,6 +12,7 @@
 
   <main class="page">
     <div class="container">
+      <h1 class="sr-only"><%= appName %> — <%= typeof description !== 'undefined' && description ? description : 'technologický magazín' %></h1>
 
       <!-- ============================================================
            1. HERO SLIDER — posledné 4 featured články
@@ -36,7 +37,7 @@
               <% if (a.type === 'review') { %><span class="tag">Recenzia</span><% } %>
               <% if (a.category) { %><span class="tag"><%= a.category.name %></span><% } %>
             </div>
-            <h1 class="h-1 hero-banner-title"><%= a.title %></h1>
+            <h2 class="h-1 hero-banner-title"><%= a.title %></h2>
             <p class="lead hero-banner-lead"><%= a.excerpt %></p>
             <div class="hero-banner-meta">
               <a href="/clanok/<%= a.slug %>" class="btn btn-accent btn-lg">
@@ -299,10 +300,12 @@
             <% } else { %>
             <div class="ph ph-<%= (a.id % 9) + 1 %>" style="position:absolute;inset:0;aspect-ratio:auto;"></div>
             <% } %>
+            <% if (a.score !== null) { %>
             <div class="minimal-review-score">
               <span class="minimal-review-label">Skóre</span>
-              <span class="minimal-review-num"><%= a.score !== null ? a.score : '—' %></span>
+              <span class="minimal-review-num"><%= a.score %></span>
             </div>
+            <% } %>
           </div>
           <h4 class="minimal-review-title"><%= a.title %></h4>
         </a>
@@ -521,7 +524,7 @@
       <!-- ============================================================
            5. NEWSLETTER CTA — placeholder
            ============================================================ -->
-      <section class="newsletter-section">
+      <section class="newsletter-section" id="newsletter">
         <div class="newsletter-mesh"></div>
         <div class="newsletter-content">
           <span class="eyebrow">Newsletter · Každý piatok</span>
@@ -534,8 +537,9 @@
               <circle cx="12" cy="8" r="4" />
               <path d="M4 21a8 8 0 0 1 16 0" />
             </svg>
-            <input type="email" placeholder="tvoj@email.sk" style="font-size:15px;">
+            <input type="email" aria-label="E-mail" placeholder="tvoj@email.sk" style="font-size:15px;">
           </div>
+          <%- include('../partials/turnstile') %>
           <button class="btn btn-accent btn-lg" style="justify-content:center; width:100%;">
             Prihlásiť sa
             <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -669,7 +673,7 @@
                 <% } %>
                 <div class="review-card-score">
                   <span class="review-card-score-label">Skóre</span>
-                  <span class="review-card-score-num"><%= a.viewsFormatted %></span>
+                  <span class="review-card-score-num"><%= a.score !== null ? a.score : '—' %></span>
                 </div>
               </div>
               <div class="acard-body">

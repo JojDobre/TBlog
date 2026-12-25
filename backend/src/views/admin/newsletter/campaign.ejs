@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="sk" data-bs-theme="dark">
+<head>
+  <%- include('../partials/head', { title: title }) %>
+</head>
+<body class="bz-admin-body bz-art-page">
+  <%- include('../partials/sidebar', { currentPath: currentPath }) %>
+
+  <div class="bz-main">
+    <%- include('../partials/topbar', { pageTitle: pageTitle }) %>
+
+    <main class="bz-content">
+      <div class="bz-art-wrap">
+        <%- include('../partials/flash') %>
+        <% if (!mailerEnabled) { %>
+        <div class="bz-art-alert bz-art-alert-error">
+          <i class="bi bi-envelope-x"></i> Odosielanie je vypnuté. V .env doplň BREVO_API_KEY alebo RESEND_API_KEY, MAIL_FROM a BASE_URL.
+        </div>
+        <% } %>
+
+        <% const editable = campaign.status === 'draft'; %>
+        <div class="bz-art-header">
+          <div>
+            <h1 class="bz-art-header-title"><%= campaign.id ? campaign.subject : 'Nový newsletter' %></h1>
+            <p class="bz-art-header-sub"><a href="/admin/newsletter/campaigns">Všetky newslettre</a> · aktívnych odberateľov: <%= activeCount %></p>
+          </div>
+        </div>
+
+        <% if (!editable) { %>
+        <div class="bz-art-content-card" style="margin-bottom:20px">
+          <div class="bz-art-content-body">
+            Odoslané: <strong><%= sends.sent || 0 %></strong> ·
+            čaká: <strong><%= (sends.queued || 0) + (sends.sending || 0) %></strong> ·
+            zlyhalo: <strong><%= sends.failed || 0 %></strong> ·
+            medzitým odhlásení: <strong><%= sends.skipped || 0 %></strong>
+          </div>
+        </div>
+        <% } %>
+
+        <form method="POST" action="/admin/newsletter/campaigns<%= campaign.id ? '/' + campaign.id : '' %>" class="bz-art-content-card">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <fieldset class="bz-art-content-body" style="display:flex;flex-direction:column;gap:16px" <%= editable ? '' : 'disabled' %>>
+            <div>
+              <label class="bz-art-field-label" for="subject">Predmet</label>
+              <input class="form-control" id="subject" name="subject" maxlength="200" required value="<%= campaign.subject %>">
+            </div>
+            <div>
+              <label class="bz-art-field-label" for="intro">Úvodný text</label>
+              <textarea class="form-control" id="intro" name="intro" rows="6" maxlength="10000"><%= campaign.intro || '' %></textarea>
+              <span class="bz-art-hint">Prázdny riadok oddelí odseky.</span>
+            </div>
+            <div>
+              <span class="bz-art-field-label">Články</span>
+              <div style="max-height:360px;overflow:auto;border:1px solid var(--art-border);border-radius:8px;padding:8px 12px">
+                <% articles.forEach(a => { %>
+                <label class="form-check" style="padding-top:4px;padding-bottom:4px">
+                  <input class="form-check-input" type="checkbox" name="article_ids" value="<%= a.id %>" <%= campaign.article_ids.includes(a.id) ? 'checked' : '' %>>
+                  <%= a.title %>
+                  <span style="color:var(--art-text-muted);font-size:12px"><%= a.published_at ? new Date(a.published_at).toLocaleDateString('sk-SK') : '' %></span>
+                </label>
+                <% }) %>
+                <% if (!articles.length) { %><p class="bz-art-hint">Žiadne publikované články.</p><% } %>
+              </div>
+            </div>
+            <% if (editable) { %>
+            <div><button class="bz-art-btn bz-art-btn-accent" type="submit">Uložiť koncept</button></div>
+            <% } %>
+          </fieldset>
+        </form>
+
+        <% if (campaign.id && campaign.status !== 'sending') { %>
+        <div class="bz-art-row-actions" style="margin-top:16px;gap:10px;flex-wrap:wrap">
+          <% if (editable) { %>
+          <form method="POST" action="/admin/newsletter/campaigns/<%= campaign.id %>/test">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <button class="bz-art-btn" type="submit" <%= mailerEnabled ? '' : 'disabled' %>>Poslať test mne</button>
+          </form>
+          <form method="POST" action="/admin/newsletter/campaigns/<%= campaign.id %>/send" data-confirm="Odoslať uložený newsletter všetkým aktívnym odberateľom (<%= activeCount %>)? Nedá sa to vrátiť.">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <button class="bz-art-btn bz-art-btn-accent" type="submit" <%= mailerEnabled && activeCount ? '' : 'disabled' %>>Odoslať odberateľom (<%= activeCount %>)</button>
+          </form>
+          <% } %>
+          <form method="POST" action="/admin/newsletter/campaigns/<%= campaign.id %>/delete" data-confirm="Zmazať tento newsletter?">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <button class="bz-art-btn bz-art-btn-danger" type="submit">Zmazať</button>
+          </form>
+        </div>
+        <% } %>
+      </div>
+    </main>
+  </div>
+
+  <%- include('../partials/scripts') %>
+</body>
+</html>

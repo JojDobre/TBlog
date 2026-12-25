@@ -115,6 +115,10 @@ if (menuClose)
     toggleMenu(false);
   });
 
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape') toggleMenu(false);
+});
+
 // Mobile theme toggle
 var mobileTheme = document.getElementById('mobile-theme-toggle');
 if (mobileTheme) {
@@ -125,68 +129,72 @@ if (mobileTheme) {
 }
 
 // ---- Share button ----
+// data-share="twitter|facebook|copy" → konkrétna sieť, inak systémové zdieľanie
+var SHARE_URLS = {
+  twitter: 'https://twitter.com/intent/tweet?url=',
+  facebook: 'https://www.facebook.com/sharer/sharer.php?u=',
+};
+
+function copyPageUrl(btn) {
+  if (!navigator.clipboard) {
+    window.prompt('Skopíruj odkaz:', location.href);
+    return;
+  }
+  navigator.clipboard.writeText(location.href).then(function () {
+    if (btn.dataset.copied) return;
+    btn.dataset.copied = '1';
+    var orig = btn.innerHTML;
+    btn.innerHTML =
+      '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> Skopírované!';
+    setTimeout(function () {
+      btn.innerHTML = orig;
+      delete btn.dataset.copied;
+    }, 2000);
+  });
+}
+
 document.addEventListener('click', function (e) {
   var btn = e.target.closest('[data-share]');
   if (!btn) return;
   e.preventDefault();
-  if (navigator.share) {
-    navigator.share({ title: document.title, url: location.href });
+  var target = btn.getAttribute('data-share');
+  if (SHARE_URLS[target]) {
+    window.open(SHARE_URLS[target] + encodeURIComponent(location.href), '_blank', 'noopener');
+  } else if (target !== 'copy' && navigator.share) {
+    navigator.share({ title: document.title, url: location.href }).catch(function () {});
   } else {
-    navigator.clipboard.writeText(location.href).then(function () {
-      var orig = btn.innerHTML;
-      btn.innerHTML =
-        '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> Skopírované!';
-      setTimeout(function () {
-        btn.innerHTML = orig;
-      }, 2000);
-    });
+    copyPageUrl(btn);
   }
 });
 
-// ---- Bookmark button (localStorage) ----
-var BOOKMARKS_KEY = 'bz_bookmarks';
+// ---- Odpočet v banneri ----
+(function () {
+  var boxes = document.querySelectorAll('[data-target-date]');
+  if (!boxes.length) return;
 
-function getBookmarks() {
-  try {
-    return JSON.parse(localStorage.getItem(BOOKMARKS_KEY) || '[]');
-  } catch (e) {
-    return [];
+  function pad(n) {
+    return n < 10 ? '0' + n : String(n);
   }
-}
 
-function isBookmarked(url) {
-  return getBookmarks().some(function (b) {
-    return b.url === url;
-  });
-}
-
-function toggleBookmark(url, title) {
-  var bookmarks = getBookmarks();
-  var idx = bookmarks.findIndex(function (b) {
-    return b.url === url;
-  });
-  if (idx > -1) {
-    bookmarks.splice(idx, 1);
-  } else {
-    bookmarks.unshift({ url: url, title: title, saved_at: new Date().toISOString() });
-    if (bookmarks.length > 100) bookmarks = bookmarks.slice(0, 100);
+  function tick() {
+    var running = false;
+    boxes.forEach(function (box) {
+      var end = new Date(box.getAttribute('data-target-date')).getTime();
+      if (isNaN(end)) {
+        box.querySelector('.countdown-digits').style.display = 'none';
+        return;
+      }
+      var s = Math.max(0, Math.floor((end - Date.now()) / 1000));
+      if (s > 0) running = true;
+      box.querySelector('[data-cd-d]').textContent = Math.floor(s / 86400);
+      box.querySelector('[data-cd-h]').textContent = pad(Math.floor(s / 3600) % 24);
+      box.querySelector('[data-cd-m]').textContent = pad(Math.floor(s / 60) % 60);
+      box.querySelector('[data-cd-s]').textContent = pad(s % 60);
+    });
+    if (running) setTimeout(tick, 1000);
   }
-  localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(bookmarks));
-  return idx === -1; // true = saved, false = removed
-}
-
-function updateBookmarkBtn(btn, saved) {
-  var svg = btn.querySelector('svg');
-  if (saved) {
-    btn.classList.add('btn-bookmarked');
-    if (svg) svg.setAttribute('fill', 'currentColor');
-    btn.lastChild.textContent = ' Uložené';
-  } else {
-    btn.classList.remove('btn-bookmarked');
-    if (svg) svg.setAttribute('fill', 'none');
-    btn.lastChild.textContent = ' Uložiť';
-  }
-}
+  tick();
+})();
 
 // ---- Bookmark (localStorage + DB pre prihlásených) ----
 var BOOKMARKS_KEY = 'bz_bookmarks';
@@ -384,14 +392,15 @@ document.addEventListener('click', function (e) {
       dragging = false;
     });
   }
-  document.querySelectorAll('[data-rvx-compare]').forEach(initCompare);
-  // Re-init for dynamically loaded content
-  var obs = new MutationObserver(function () {
+  function initAll() {
     document.querySelectorAll('[data-rvx-compare]:not([data-rvx-init])').forEach(function (f) {
       f.setAttribute('data-rvx-init', '1');
       initCompare(f);
     });
-  });
+  }
+  initAll();
+  // Dynamicky pridaný obsah
+  var obs = new MutationObserver(initAll);
   obs.observe(document.body, { childList: true, subtree: true });
 })();
 

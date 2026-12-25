@@ -9,6 +9,28 @@ const router = express.Router();
 router.use(requireAuth());
 router.use(requireRole('admin', 'editor'));
 
+/** Spoločná kontrola šablóny pre formulár aj uloženie z editora. */
+function validateTemplate(body) {
+  const errors = {};
+  const value = {
+    name: String(body.name || '').trim(),
+    icon: String(body.icon || '').trim() || 'bi-file-earmark-text',
+    type: body.type === 'review' ? 'review' : 'article',
+    blocks_json: String(body.blocks_json || '[]'),
+    display_order: Math.min(Math.max(parseInt(body.display_order, 10) || 0, 0), 99999),
+  };
+  if (!value.name) errors.name = 'Názov je povinný.';
+  else if (value.name.length > 120) errors.name = 'Názov môže mať max 120 znakov.';
+  if (!/^bi-[a-z0-9-]{1,36}$/.test(value.icon)) value.icon = 'bi-file-earmark-text';
+  try {
+    if (!Array.isArray(JSON.parse(value.blocks_json))) throw new Error('not an array');
+  } catch {
+    errors.blocks_json = 'Neplatný JSON.';
+    value.blocks_json = '[]';
+  }
+  return { value, errors };
+}
+
 // LIST
 router.get('/', async (req, res, next) => {
   try {
@@ -49,35 +71,17 @@ router.get('/new', async (req, res, next) => {
 // CREATE
 router.post('/', async (req, res, next) => {
   try {
-    const { name, icon, type, blocks_json, display_order } = req.body;
-    if (!name || !name.trim()) {
+    const { value, errors } = validateTemplate(req.body);
+    if (Object.keys(errors).length > 0) {
       return res.status(400).render('admin/templates/edit', {
         title: 'Nová šablóna',
-        template: { id: null, name, icon, type, blocks_json, display_order },
+        template: { id: null, ...value },
         csrfToken: generateToken(req, res),
         isNew: true,
-        errors: { name: 'Názov je povinný.' },
+        errors,
       });
     }
-    // Validate JSON
-    try {
-      JSON.parse(blocks_json || '[]');
-    } catch {
-      return res.status(400).render('admin/templates/edit', {
-        title: 'Nová šablóna',
-        template: { id: null, name, icon, type, blocks_json, display_order },
-        csrfToken: generateToken(req, res),
-        isNew: true,
-        errors: { blocks_json: 'Neplatný JSON.' },
-      });
-    }
-    const [id] = await db('article_templates').insert({
-      name: name.trim(),
-      icon: (icon || 'bi-file-earmark-text').trim(),
-      type: type || 'article',
-      blocks_json: blocks_json || '[]',
-      display_order: Number(display_order) || 0,
-    });
+    await db('article_templates').insert(value);
     res.redirect('/admin/templates?saved=1');
   } catch (err) {
     next(err);
@@ -107,36 +111,17 @@ router.post('/:id', async (req, res, next) => {
     const id = Number(req.params.id);
     const existing = await db('article_templates').where('id', id).first();
     if (!existing) return res.redirect('/admin/templates');
-    const { name, icon, type, blocks_json, display_order } = req.body;
-    if (!name || !name.trim()) {
+    const { value, errors } = validateTemplate(req.body);
+    if (Object.keys(errors).length > 0) {
       return res.status(400).render('admin/templates/edit', {
         title: 'Upraviť: ' + existing.name,
-        template: { ...existing, name, icon, type, blocks_json, display_order },
+        template: { ...existing, ...value },
         csrfToken: generateToken(req, res),
         isNew: false,
-        errors: { name: 'Názov je povinný.' },
+        errors,
       });
     }
-    try {
-      JSON.parse(blocks_json || '[]');
-    } catch {
-      return res.status(400).render('admin/templates/edit', {
-        title: 'Upraviť: ' + existing.name,
-        template: { ...existing, name, icon, type, blocks_json, display_order },
-        csrfToken: generateToken(req, res),
-        isNew: false,
-        errors: { blocks_json: 'Neplatný JSON.' },
-      });
-    }
-    await db('article_templates')
-      .where('id', id)
-      .update({
-        name: name.trim(),
-        icon: (icon || 'bi-file-earmark-text').trim(),
-        type: type || 'article',
-        blocks_json: blocks_json || '[]',
-        display_order: Number(display_order) || 0,
-      });
+    await db('article_templates').where('id', id).update(value);
     res.redirect('/admin/templates?saved=1');
   } catch (err) {
     next(err);
@@ -174,20 +159,14 @@ router.get('/api/list', async (req, res, next) => {
 // API — save from editor ("Uložiť ako šablónu")
 router.post('/api/save-from-editor', async (req, res, next) => {
   try {
-    const { name, type, blocks_json } = req.body;
-    if (!name || !name.trim()) return res.status(400).json({ error: 'Názov je povinný.' });
-    try {
-      JSON.parse(blocks_json || '[]');
-    } catch {
-      return res.status(400).json({ error: 'Neplatný JSON.' });
-    }
-    const [id] = await db('article_templates').insert({
-      name: name.trim(),
-      icon: type === 'review' ? 'bi-star' : 'bi-file-earmark-text',
-      type: type || 'article',
-      blocks_json,
-      display_order: 0,
+    const { value, errors } = validateTemplate({
+      ...req.body,
+      icon: req.body.type === 'review' ? 'bi-star' : '',
     });
+    if (Object.keys(errors).length > 0) {
+      return res.status(400).json({ error: Object.values(errors)[0] });
+    }
+    const [id] = await db('article_templates').insert(value);
     res.json({ ok: true, id });
   } catch (err) {
     next(err);

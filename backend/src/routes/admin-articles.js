@@ -20,7 +20,14 @@ const articles = require('../utils/articles');
 const blocks = require('../utils/blocks');
 const revisions = require('../utils/revisions');
 const mediaUsages = require('../utils/media-usages');
-const { loadArticleRankings, saveArticleRankings } = require('../utils/article-rankings');
+const {
+  loadArticleRankings,
+  saveArticleRankings,
+  previewArticleRankings,
+} = require('../utils/article-rankings');
+const { recordSlugChange } = require('../utils/slug-redirects');
+const aiAssistant = require('../integrations/ai-assistant');
+const cache = require('../utils/cache');
 const multer = require('multer');
 const fs = require('fs/promises');
 const path = require('path');
@@ -70,7 +77,7 @@ router.get('/media-thumb/:id', async (req, res, next) => {
 router.post('/media-upload', (req, res) => {
   pickerUpload.array('files', 20)(req, res, async (err) => {
     if (err) {
-      return res.status(400).json({ error: err.message || 'Chyba pri nahrávaní.' });
+      return res.status(400).json({ error: media.uploadErrorMessage(err) });
     }
     if (!validateRequest(req)) {
       if (req.files) for (const f of req.files) await fs.unlink(f.path).catch(() => {});
@@ -320,6 +327,135 @@ async function syncRelatedArticles(trx, articleId, relatedIds) {
   }
 }
 
+/** Kategórie, rubriky, tagy a súvisiace články z odoslaného formulára. */
+function parseRelationsInput(body, articleId) {
+  const categoryIds = articles.parseIdList(body.category_ids);
+  const primary = Number(body.primary_category_id) || null;
+  return {
+    categoryIds,
+    primaryCategoryId: categoryIds.includes(primary) ? primary : categoryIds[0] || null,
+    rubricIds: articles.parseIdList(body.rubric_ids),
+    tagIds: articles.parseIdList(body.tag_ids),
+    relatedIds: articles.parseRelatedIds(body.related_ids, articleId),
+  };
+}
+
+/** Overí, že všetko, na čo formulár odkazuje, ešte existuje. */
+async function findMissingReferences(value, relations) {
+  const errors = {};
+  const check = async (table, ids, field, message) => {
+    if (ids.length === 0) return;
+    const row = await db(table).whereIn('id', ids).count({ c: '*' }).first();
+    if (Number(row.c) !== ids.length) errors[field] = message;
+  };
+  const one = (id) => (id ? [id] : []);
+  await Promise.all([
+    check('media', one(value.cover_media_id), 'cover_media_id', 'Cover obrázok neexistuje.'),
+    check('media', one(value.og_image_media_id), 'og_image_media_id', 'OG obrázok neexistuje.'),
+    check('categories', relations.categoryIds, 'category_ids', 'Niektorá kategória neexistuje.'),
+    check('rubrics', relations.rubricIds, 'rubric_ids', 'Niektorá rubrika neexistuje.'),
+    check('tags', relations.tagIds, 'tag_ids', 'Niektorý tag neexistuje.'),
+  ]);
+  return errors;
+}
+
+/** Dátum publikovania: koncept a naplánovaný článok ho nemajú. */
+function resolvePublishedAt(body, status, current = null) {
+  if (status === 'draft' || status === 'scheduled') return null;
+  const at = articles.parseLocalDatetime(body.published_at) || current;
+  return at || (status === 'published' ? new Date() : null);
+}
+
+/** Znova zobrazí editor s tým, čo redaktor odoslal, a s chybami. */
+async function renderFormWithErrors(req, res, { value, rawContent, relations, errors, existing }) {
+  const content = blocks.sanitizeBlocks(rawContent || []).blocks;
+  const mediaIds = content.filter((b) => b.type === 'image').map((b) => b.media_id);
+  if (value.cover_media_id) mediaIds.push(value.cover_media_id);
+  if (value.og_image_media_id) mediaIds.push(value.og_image_media_id);
+  const mediaMap = await loadMediaMap(mediaIds);
+
+  const relatedRows = await db('articles')
+    .whereIn('id', relations.relatedIds)
+    .select('id', 'title', 'slug', 'status', 'type');
+  const relatedById = new Map(relatedRows.map((r) => [r.id, r]));
+  const title = existing ? 'Upraviť: ' + existing.title : 'Nový článok';
+
+  return res.status(400).render('admin/articles/edit', {
+    title,
+    currentPath: '/admin/articles',
+    pageTitle: existing ? existing.title : title,
+    article: {
+      ...(existing || { id: null }),
+      ...value,
+      published_at: articles.parseLocalDatetime(req.body.published_at) || existing?.published_at,
+    },
+    content,
+    mediaMap,
+    coverMedia: mediaMap.get(value.cover_media_id) || null,
+    ogMedia: mediaMap.get(value.og_image_media_id) || null,
+    relations: {
+      category_ids: relations.categoryIds,
+      primary_category_id: relations.primaryCategoryId,
+      rubric_ids: relations.rubricIds,
+      tag_ids: relations.tagIds,
+    },
+    relatedArticles: relations.relatedIds.map((id) => relatedById.get(id)).filter(Boolean),
+    taxonomy: await loadTaxonomyForForm(),
+    errors,
+    csrfToken: generateToken(req, res),
+    isNew: !existing,
+    aiEnabled: aiAssistant.isEnabled(),
+    flash: {},
+    utils: articles,
+    revisionsList: existing ? await revisions.listRevisions(db, existing.id) : [],
+    articleRankings: await previewArticleRankings(existing?.id, req.body),
+  });
+}
+
+/** Stĺpce tabuľky articles, ktoré sa pri uložení aj autosave zapisujú rovnako. */
+function articleColumns(value, cleanBlocks) {
+  return {
+    type: value.type,
+    title: value.title,
+    excerpt: value.excerpt,
+    cover_media_id: value.cover_media_id,
+    status: value.status,
+    scheduled_at: value.scheduled_at,
+    deleted_at: null, // uložením sa článok vráti z koša
+    is_featured: value.is_featured,
+    allow_comments: value.allow_comments,
+    content: JSON.stringify(cleanBlocks),
+    read_time_min: blocks.estimateReadTimeMin(cleanBlocks),
+    search_text: blocks.extractSearchText(cleanBlocks),
+    seo_title: value.seo_title,
+    seo_description: value.seo_description,
+    og_image_media_id: value.og_image_media_id,
+    default_related_strategy: value.default_related_strategy,
+  };
+}
+
+/** Uloží zmeny existujúceho článku so všetkým, čo k nemu patrí. */
+async function updateArticle(trx, existing, { value, cleanBlocks, slug, relations, body }) {
+  const { id } = existing;
+  await trx('articles')
+    .where('id', id)
+    .update({
+      ...articleColumns(value, cleanBlocks),
+      slug,
+      published_at: resolvePublishedAt(body, value.status, existing.published_at),
+    });
+  // Koncept ešte nikto nenavštívil, jeho starú adresu si nepamätáme
+  if (existing.published_at) await recordSlugChange('article', id, existing.slug, slug, trx);
+  await syncRelations(trx, id, relations);
+  await mediaUsages.syncArticleMediaUsages(trx, id, {
+    coverMediaId: value.cover_media_id,
+    ogImageMediaId: value.og_image_media_id,
+    blocks: cleanBlocks,
+  });
+  await saveArticleRankings(trx, id, body); // nič nerobí, ak ranking_json neprišiel
+  await syncRelatedArticles(trx, id, relations.relatedIds);
+}
+
 // LIST
 router.get('/', async (req, res, next) => {
   try {
@@ -409,7 +545,9 @@ router.get('/new', async (req, res, next) => {
         seo_description: '',
         og_image_media_id: null,
         default_related_strategy: 'both',
+        allow_comments: 1,
       },
+      aiEnabled: aiAssistant.isEnabled(),
       content: [],
       mediaMap: new Map(),
       coverMedia: null,
@@ -435,141 +573,66 @@ router.post('/', async (req, res, next) => {
     const { value, errors } = articles.validateArticleMeta(req.body, { isNew: true });
     const rawContent = articles.parseContentJson(req.body);
     if (rawContent === null) errors.content = 'Obsah článku je v zlom formáte.';
-
-    const categoryIds = articles.parseIdList(req.body.category_ids);
-    const rubricIds = articles.parseIdList(req.body.rubric_ids);
-    const tagIds = articles.parseIdList(req.body.tag_ids);
-    const primaryCategoryId = req.body.primary_category_id
-      ? Number(req.body.primary_category_id)
-      : null;
-    const relatedIds = articles.parseRelatedIds(req.body.related_ids, 0);
-
-    const renderAgain = async (errs) => {
-      const taxo = await loadTaxonomyForForm();
-      const sanitized = blocks.sanitizeBlocks(rawContent || []).blocks;
-      const mediaIds = sanitized.filter((b) => b.type === 'image').map((b) => b.media_id);
-      if (value.cover_media_id) mediaIds.push(value.cover_media_id);
-      if (value.og_image_media_id) mediaIds.push(value.og_image_media_id);
-      const mediaMap = await loadMediaMap(mediaIds);
-      // re-load related preview pri error
-      let relatedPreview = [];
-      if (relatedIds.length > 0) {
-        const rows = await db('articles')
-          .whereIn('id', relatedIds)
-          .select('id', 'title', 'slug', 'status', 'type');
-        const map = new Map(rows.map((r) => [r.id, r]));
-        relatedPreview = relatedIds.map((id) => map.get(id)).filter(Boolean);
-      }
-      return res.status(400).render('admin/articles/edit', {
-        title: 'Nový článok',
-        currentPath: '/admin/articles',
-        pageTitle: 'Nový článok',
-        article: { id: null, ...value, published_at: null },
-        content: sanitized,
-        mediaMap,
-        coverMedia: value.cover_media_id ? mediaMap.get(value.cover_media_id) : null,
-        ogMedia: value.og_image_media_id ? mediaMap.get(value.og_image_media_id) : null,
-        relations: {
-          category_ids: categoryIds,
-          primary_category_id: primaryCategoryId,
-          rubric_ids: rubricIds,
-          tag_ids: tagIds,
-        },
-        relatedArticles: relatedPreview,
-        taxonomy: taxo,
-        errors: errs,
-        csrfToken: generateToken(req, res),
-        isNew: true,
-        utils: articles,
-        revisionsList: [],
-      });
-    };
-
-    if (Object.keys(errors).length > 0) return renderAgain(errors);
+    const relations = parseRelationsInput(req.body, 0);
+    const baseSlug = value.slug || articles.slugifyArticle(value.title);
+    if (value.title && !baseSlug) errors.title = 'Z názvu sa nedá vygenerovať slug.';
+    Object.assign(errors, await findMissingReferences(value, relations));
+    if (Object.keys(errors).length > 0) {
+      return await renderFormWithErrors(req, res, { value, rawContent, relations, errors });
+    }
 
     const { blocks: cleanBlocks } = blocks.sanitizeBlocks(rawContent);
-    const searchText = blocks.extractSearchText(cleanBlocks);
+    const slug = await articles.ensureUniqueArticleSlug(db, baseSlug);
 
-    const baseSlug = value.slug || articles.slugifyArticle(value.title);
-    if (!baseSlug) return renderAgain({ title: 'Z názvu sa nedá vygenerovať slug.' });
-    const finalSlug = await articles.ensureUniqueArticleSlug(db, baseSlug);
-
-    if (value.cover_media_id) {
-      const m = await db('media').where('id', value.cover_media_id).first();
-      if (!m) return renderAgain({ cover_media_id: 'Cover obrázok neexistuje.' });
-    }
-    if (value.og_image_media_id) {
-      const m = await db('media').where('id', value.og_image_media_id).first();
-      if (!m) return renderAgain({ og_image_media_id: 'OG obrázok neexistuje.' });
-    }
-    if (categoryIds.length > 0) {
-      const f = await db('categories').whereIn('id', categoryIds).pluck('id');
-      if (f.length !== categoryIds.length)
-        return renderAgain({ category_ids: 'Niektorá kategória neexistuje.' });
-    }
-    if (rubricIds.length > 0) {
-      const f = await db('rubrics').whereIn('id', rubricIds).pluck('id');
-      if (f.length !== rubricIds.length)
-        return renderAgain({ rubric_ids: 'Niektorá rubrika neexistuje.' });
-    }
-    if (tagIds.length > 0) {
-      const f = await db('tags').whereIn('id', tagIds).pluck('id');
-      if (f.length !== tagIds.length) return renderAgain({ tag_ids: 'Niektorý tag neexistuje.' });
-    }
-
-    const now = new Date();
-    const publishedAt = req.body.published_at
-      ? new Date(req.body.published_at)
-      : value.status === 'published'
-        ? now
-        : null;
-
-    let articleId;
-    await db.transaction(async (trx) => {
-      const inserted = await trx('articles').insert({
-        type: value.type,
-        title: value.title,
-        slug: finalSlug,
-        excerpt: value.excerpt,
-        cover_media_id: value.cover_media_id,
+    const articleId = await db.transaction(async (trx) => {
+      const [id] = await trx('articles').insert({
+        ...articleColumns(value, cleanBlocks),
+        slug,
         author_id: req.user.id,
-        status: value.status,
-        published_at: publishedAt,
-        scheduled_at: value.scheduled_at,
-        is_featured: value.is_featured,
-        allow_comments: value.allow_comments,
-        content: JSON.stringify(cleanBlocks),
-        read_time_min: blocks.estimateReadTimeMin(cleanBlocks),
-        search_text: searchText,
-        seo_title: value.seo_title,
-        seo_description: value.seo_description,
-        og_image_media_id: value.og_image_media_id,
-        default_related_strategy: value.default_related_strategy,
+        published_at: resolvePublishedAt(req.body, value.status),
       });
-      articleId = Array.isArray(inserted) ? inserted[0] : inserted;
-      await syncRelations(trx, articleId, {
-        categoryIds,
-        primaryCategoryId: categoryIds.includes(primaryCategoryId)
-          ? primaryCategoryId
-          : categoryIds[0] || null,
-        rubricIds,
-        tagIds,
-      });
-      await mediaUsages.syncArticleMediaUsages(trx, articleId, {
+      await syncRelations(trx, id, relations);
+      await mediaUsages.syncArticleMediaUsages(trx, id, {
         coverMediaId: value.cover_media_id,
         ogImageMediaId: value.og_image_media_id,
         blocks: cleanBlocks,
       });
-      // Nič nerobí, ak formulár neposlal ranking_json
-      await saveArticleRankings(trx, articleId, req.body);
-      await syncRelatedArticles(trx, articleId, relatedIds);
+      await saveArticleRankings(trx, id, req.body);
+      await syncRelatedArticles(trx, id, relations.relatedIds);
+      return id;
     });
 
-    log.info('article created', { id: articleId, slug: finalSlug, userId: req.user.id });
-    require('../utils/cache').clear();
-    res.redirect(`/admin/articles/${articleId}/edit?created=1`);
+    log.info('article created', { id: articleId, slug, userId: req.user.id });
+    cache.clear();
+    return res.redirect(`/admin/articles/${articleId}/edit?created=1`);
   } catch (err) {
-    next(err);
+    return next(err);
+  }
+});
+
+// AI NÁVRH — SEO popis, perex a tagy (vypnuté bez ANTHROPIC_API_KEY)
+router.post('/ai-suggest', async (req, res) => {
+  if (!aiAssistant.isEnabled()) {
+    return res.status(404).json({ error: 'AI pomocník nie je zapnutý.' });
+  }
+  const rawContent = articles.parseContentJson(req.body);
+  const text = blocks.extractSearchText(blocks.sanitizeBlocks(rawContent || []).blocks);
+  if (text.length < 200) {
+    return res.status(400).json({ error: 'Najprv napíš aspoň pár viet článku.' });
+  }
+  try {
+    const tags = await db('tags').orderBy('name').select('id', 'name');
+    const suggestion = await aiAssistant.suggest({
+      title: String(req.body.title || '').slice(0, 255),
+      text,
+      tags,
+    });
+    return res.json(suggestion);
+  } catch (err) {
+    log.warn('ai suggestion failed', { err: err.message });
+    return res.status(502).json({
+      error: err.userMessage || 'Návrh sa nepodarilo vytvoriť, skús to neskôr.',
+    });
   }
 });
 
@@ -621,6 +684,7 @@ router.get('/:id/edit', async (req, res, next) => {
       errors: {},
       csrfToken: generateToken(req, res),
       isNew: false,
+      aiEnabled: aiAssistant.isEnabled(),
       flash: { created: !!req.query.created, updated: !!req.query.updated },
       utils: articles,
       revisionsList,
@@ -644,146 +708,39 @@ router.post('/:id', async (req, res, next) => {
     const { value, errors } = articles.validateArticleMeta(req.body, { isNew: false });
     const rawContent = articles.parseContentJson(req.body);
     if (rawContent === null) errors.content = 'Obsah článku je v zlom formáte.';
-
-    const categoryIds = articles.parseIdList(req.body.category_ids);
-    const rubricIds = articles.parseIdList(req.body.rubric_ids);
-    const tagIds = articles.parseIdList(req.body.tag_ids);
-    const primaryCategoryId = req.body.primary_category_id
-      ? Number(req.body.primary_category_id)
-      : null;
-    const relatedIds = articles.parseRelatedIds(req.body.related_ids, id);
-
-    const renderAgain = async (errs) => {
-      const taxo = await loadTaxonomyForForm();
-      const sanitized = blocks.sanitizeBlocks(rawContent || []).blocks;
-      const mediaIds = sanitized.filter((b) => b.type === 'image').map((b) => b.media_id);
-      if (value.cover_media_id) mediaIds.push(value.cover_media_id);
-      if (value.og_image_media_id) mediaIds.push(value.og_image_media_id);
-      const mediaMap = await loadMediaMap(mediaIds);
-      const revisionsList = await revisions.listRevisions(db, id);
-      let relatedPreview = [];
-      if (relatedIds.length > 0) {
-        const rows = await db('articles')
-          .whereIn('id', relatedIds)
-          .select('id', 'title', 'slug', 'status', 'type');
-        const map = new Map(rows.map((r) => [r.id, r]));
-        relatedPreview = relatedIds.map((id) => map.get(id)).filter(Boolean);
-      }
-      return res.status(400).render('admin/articles/edit', {
-        title: 'Upraviť: ' + existing.title,
-        currentPath: '/admin/articles',
-        pageTitle: existing.title,
-        article: { ...existing, ...value },
-        content: sanitized,
-        mediaMap,
-        coverMedia: value.cover_media_id ? mediaMap.get(value.cover_media_id) : null,
-        ogMedia: value.og_image_media_id ? mediaMap.get(value.og_image_media_id) : null,
-        relations: {
-          category_ids: categoryIds,
-          primary_category_id: primaryCategoryId,
-          rubric_ids: rubricIds,
-          tag_ids: tagIds,
-        },
-        relatedArticles: relatedPreview,
-        taxonomy: taxo,
-        errors: errs,
-        csrfToken: generateToken(req, res),
-        isNew: false,
-        flash: {},
-        utils: articles,
-        revisionsList,
+    const relations = parseRelationsInput(req.body, id);
+    let slug = value.slug || articles.slugifyArticle(value.title);
+    if (value.title && !slug) errors.title = 'Z názvu sa nedá vygenerovať slug.';
+    Object.assign(errors, await findMissingReferences(value, relations));
+    if (Object.keys(errors).length > 0) {
+      return await renderFormWithErrors(req, res, {
+        value,
+        rawContent,
+        relations,
+        errors,
+        existing,
       });
-    };
-
-    if (Object.keys(errors).length > 0) return renderAgain(errors);
+    }
 
     const { blocks: cleanBlocks } = blocks.sanitizeBlocks(rawContent);
-    const searchText = blocks.extractSearchText(cleanBlocks);
-
-    let finalSlug = value.slug || articles.slugifyArticle(value.title);
-    if (!finalSlug) return renderAgain({ title: 'Z názvu sa nedá vygenerovať slug.' });
-    if (finalSlug !== existing.slug) {
-      finalSlug = await articles.ensureUniqueArticleSlug(db, finalSlug, id);
-    }
-
-    if (value.cover_media_id) {
-      const m = await db('media').where('id', value.cover_media_id).first();
-      if (!m) return renderAgain({ cover_media_id: 'Cover obrázok neexistuje.' });
-    }
-    if (value.og_image_media_id) {
-      const m = await db('media').where('id', value.og_image_media_id).first();
-      if (!m) return renderAgain({ og_image_media_id: 'OG obrázok neexistuje.' });
-    }
-    if (categoryIds.length > 0) {
-      const f = await db('categories').whereIn('id', categoryIds).pluck('id');
-      if (f.length !== categoryIds.length)
-        return renderAgain({ category_ids: 'Niektorá kategória neexistuje.' });
-    }
-    if (rubricIds.length > 0) {
-      const f = await db('rubrics').whereIn('id', rubricIds).pluck('id');
-      if (f.length !== rubricIds.length)
-        return renderAgain({ rubric_ids: 'Niektorý rubrika neexistuje.' });
-    }
-    if (tagIds.length > 0) {
-      const f = await db('tags').whereIn('id', tagIds).pluck('id');
-      if (f.length !== tagIds.length) return renderAgain({ tag_ids: 'Niektorý tag neexistuje.' });
-    }
-
-    let publishedAt = req.body.published_at
-      ? new Date(req.body.published_at)
-      : existing.published_at;
-    if (value.status === 'draft' || value.status === 'scheduled') publishedAt = null;
-    else if (value.status === 'published' && !publishedAt) publishedAt = new Date();
+    if (slug !== existing.slug) slug = await articles.ensureUniqueArticleSlug(db, slug, id);
 
     await db.transaction(async (trx) => {
       await revisions.saveRevision(trx, existing, req.user.id);
-
-      await trx('articles')
-        .where('id', id)
-        .update({
-          type: value.type,
-          title: value.title,
-          slug: finalSlug,
-          excerpt: value.excerpt,
-          cover_media_id: value.cover_media_id,
-          status: value.status,
-          published_at: publishedAt,
-          scheduled_at: value.scheduled_at,
-          is_featured: value.is_featured,
-          allow_comments: value.allow_comments,
-          content: JSON.stringify(cleanBlocks),
-          read_time_min: blocks.estimateReadTimeMin(cleanBlocks),
-          search_text: searchText,
-          seo_title: value.seo_title,
-          seo_description: value.seo_description,
-          og_image_media_id: value.og_image_media_id,
-          default_related_strategy: value.default_related_strategy,
-        });
-
-      await syncRelations(trx, id, {
-        categoryIds,
-        primaryCategoryId: categoryIds.includes(primaryCategoryId)
-          ? primaryCategoryId
-          : categoryIds[0] || null,
-        rubricIds,
-        tagIds,
+      await updateArticle(trx, existing, {
+        value,
+        cleanBlocks,
+        slug,
+        relations,
+        body: req.body,
       });
-
-      await mediaUsages.syncArticleMediaUsages(trx, id, {
-        coverMediaId: value.cover_media_id,
-        ogImageMediaId: value.og_image_media_id,
-        blocks: cleanBlocks,
-      });
-
-      await saveArticleRankings(trx, id, req.body);
-      await syncRelatedArticles(trx, id, relatedIds);
     });
 
-    log.info('article updated + revision saved', { id, slug: finalSlug, userId: req.user.id });
-    require('../utils/cache').clear();
-    res.redirect(`/admin/articles/${id}/edit?updated=1`);
+    log.info('article updated + revision saved', { id, slug, userId: req.user.id });
+    cache.clear();
+    return res.redirect(`/admin/articles/${id}/edit?updated=1`);
   } catch (err) {
-    next(err);
+    return next(err);
   }
 });
 
@@ -832,6 +789,7 @@ router.post('/:id/revisions/:revisionId/restore', async (req, res, next) => {
     });
 
     log.info('article revision restored', { id, revisionId: revId, userId: req.user.id });
+    cache.clear();
     res.redirect(`/admin/articles/${id}/edit?updated=1`);
   } catch (err) {
     next(err);
@@ -847,7 +805,7 @@ router.post('/:id/trash', async (req, res, next) => {
     if (!a) return res.redirect('/admin/articles');
     await db('articles').where('id', id).update({ status: 'trash', deleted_at: new Date() });
     log.info('article trashed', { id, userId: req.user.id });
-    require('../utils/cache').clear();
+    cache.clear();
     res.redirect('/admin/articles?trashed=1');
   } catch (err) {
     next(err);
@@ -862,7 +820,7 @@ router.post('/:id/restore', async (req, res, next) => {
     if (!a || a.status !== 'trash') return res.redirect('/admin/articles');
     await db('articles').where('id', id).update({ status: 'draft', deleted_at: null });
     log.info('article restored', { id, userId: req.user.id });
-    require('../utils/cache').clear();
+    cache.clear();
     res.redirect('/admin/articles?tab=draft&restored=1');
   } catch (err) {
     next(err);
@@ -882,6 +840,7 @@ router.post('/:id/delete', async (req, res, next) => {
     }
     await db('articles').where('id', id).del();
     log.info('article permanently deleted', { id, userId: req.user.id });
+    cache.clear();
     res.redirect('/admin/articles?tab=trash&deleted=1');
   } catch (err) {
     next(err);
@@ -896,54 +855,36 @@ router.post('/:id/autosave', async (req, res) => {
 
     const existing = await db('articles').where('id', id).first();
     if (!existing) return res.status(404).json({ error: 'Článok nenájdený' });
+    if (existing.status === 'trash') {
+      return res.status(409).json({ error: 'Článok je v koši, najprv ho obnov.' });
+    }
 
     const { value, errors } = articles.validateArticleMeta(req.body, { isNew: false });
     const rawContent = articles.parseContentJson(req.body);
-
+    // Prázdny alebo poškodený obsah nesmie prepísať uložený článok
+    if (rawContent === null || req.body.content_json === undefined) {
+      errors.content = 'Obsah článku je v zlom formáte.';
+    }
+    const relations = parseRelationsInput(req.body, id);
+    Object.assign(errors, await findMissingReferences(value, relations));
     if (Object.keys(errors).length > 0) {
-      return res.status(400).json({ error: 'Validačné chyby', errors });
+      return res.status(400).json({ error: Object.values(errors)[0], errors });
     }
 
-    const { blocks: cleanBlocks } = blocks.sanitizeBlocks(rawContent || []);
-    const searchText = blocks.extractSearchText(cleanBlocks);
+    const { blocks: cleanBlocks } = blocks.sanitizeBlocks(rawContent);
+    let slug = value.slug || existing.slug;
+    if (slug !== existing.slug) slug = await articles.ensureUniqueArticleSlug(db, slug, id);
 
-    let finalSlug = value.slug || existing.slug;
-    if (finalSlug !== existing.slug) {
-      finalSlug = await articles.ensureUniqueArticleSlug(db, finalSlug, id);
-    }
+    await db.transaction((trx) =>
+      updateArticle(trx, existing, { value, cleanBlocks, slug, relations, body: req.body })
+    );
 
-    const publishedAt = req.body.published_at
-      ? new Date(req.body.published_at)
-      : value.status === 'published' && !existing.published_at
-        ? new Date()
-        : existing.published_at;
-
-    await db('articles')
-      .where('id', id)
-      .update({
-        type: value.type,
-        title: value.title,
-        slug: finalSlug,
-        excerpt: value.excerpt,
-        cover_media_id: value.cover_media_id,
-        status: value.status,
-        published_at: publishedAt,
-        scheduled_at: value.scheduled_at,
-        is_featured: value.is_featured,
-        allow_comments: value.allow_comments,
-        content: JSON.stringify(cleanBlocks),
-        read_time_min: blocks.estimateReadTimeMin(cleanBlocks),
-        search_text: searchText,
-        seo_title: value.seo_title,
-        seo_description: value.seo_description,
-        og_image_media_id: value.og_image_media_id,
-        default_related_strategy: value.default_related_strategy,
-      });
-
-    require('../utils/cache').clear();
-    res.json({ ok: true });
+    cache.clear();
+    return res.json({ ok: true });
   } catch (err) {
-    res.status(500).json({ error: 'Autosave zlyhal' });
+    log.error('article autosave failed', { err: err.message, stack: err.stack });
+    return res.status(500).json({ error: 'Autosave zlyhal' });
   }
 });
+
 module.exports = router;

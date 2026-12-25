@@ -1,7 +1,7 @@
 <ul class="stat-list">
   <% s.newRegistrations.forEach(u => { %>
   <li>
-    <a href="/admin/users/<%= u.id %>" class="li-t"><%= u.nickname %></a>
+    <% if (user.role === 'admin') { %><a href="/admin/users/<%= u.id %>" class="li-t"><%= u.nickname %></a><% } else { %><span class="li-t"><%= u.nickname %></span><% } %>
     <span class="li-m"><%= u.role %> · <%= new Date(u.created_at).toLocaleDateString('sk-SK') %></span>
   </li>
   <% }) %>

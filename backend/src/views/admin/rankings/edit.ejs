@@ -57,7 +57,7 @@
                 <div style="margin-bottom:14px">
                   <label for="slug" class="bz-art-field-label">Slug</label>
                   <div class="bz-art-slug-row">
-                    <span class="bz-art-slug-prefix">/rebricek/</span>
+                    <span class="bz-art-slug-prefix">/rebricky/</span>
                     <input type="text" class="bz-art-slug-inp" id="slug" name="slug" value="<%= ranking.slug %>" maxlength="180" placeholder="automaticky z názvu">
                   </div>
                   <span class="bz-art-hint" style="margin-top:4px">Ponechaj prázdne pre automatické vygenerovanie.</span>
@@ -215,7 +215,7 @@
                         <i class="bi bi-list-check"></i>
                       </button>
                       <% } %>
-                      <button type="button" class="bz-art-btn bz-art-btn-sm btn-edit-criterion" title="Upraviť" data-criterion='<%- JSON.stringify(c) %>'>
+                      <button type="button" class="bz-art-btn bz-art-btn-sm btn-edit-criterion" title="Upraviť" data-criterion="<%= JSON.stringify(c) %>">
                         <i class="bi bi-pencil"></i>
                       </button>
                       <button type="button" class="bz-art-btn bz-art-btn-sm bz-art-btn-danger btn-delete-criterion" title="Zmazať" data-id="<%= c.id %>" data-name="<%= c.name %>">
@@ -290,11 +290,15 @@
                     <label class="bz-art-field-label">Odkaz na produkt</label>
                     <input type="url" class="form-control form-control-sm" name="custom_url" maxlength="500" placeholder="https://www.heureka.sk/...">
                   </div>
+                  <div style="margin-bottom:14px">
+                    <label class="bz-art-field-label">EAN</label>
+                    <input type="text" class="form-control form-control-sm" name="ean" maxlength="20" inputmode="numeric" placeholder="cena sa načíta z feedu obchodu">
+                  </div>
                 </div>
 
                 <!-- Hodnoty kritérií -->
                 <div class="row g-2" style="margin-bottom:14px">
-                  <% criteria.forEach(c => { %>
+                  <% criteria.filter(c => !['icon_group', 'info_group'].includes(c.field_type)).forEach(c => { %>
                   <div class="col-md-3 col-sm-4">
                     <label class="bz-art-field-label"><%= c.name %> <% if (c.unit) { %><span style="color:var(--art-text-subtle); text-transform:none; font-weight:400">(<%= c.unit %>)</span><% } %></label>
                     <input type="<%= ['score_1_10','decimal','integer','price'].includes(c.field_type) ? 'number' : 'text' %>" class="form-control form-control-sm" name="crit_<%= c.id %>" <% if (c.field_type === 'score_1_10') { %>min="1" max="10" step="0.1" <% } %> <% if (c.field_type === 'decimal' || c.field_type === 'price') { %>step="0.01" <% } %> placeholder="<%= c.field_type === 'score_1_10' ? '1–10' : '' %>">
@@ -386,7 +390,7 @@
                       <% if (optCount > 0) { %><span class="bz-art-badge bz-art-badge-published" style="font-size:9px;margin-left:3px"><%= optCount %></span><% } %>
                     </button>
                     <% } else if (val && val.value_decimal !== null) { %>
-                    <%= Number(val.value_decimal).toFixed(1) %>
+                    <%= formatCriterionValue(c, val) %>
                     <% } else if (val && val.value_text) { %>
                     <%= val.value_text %>
                     <% } else { %>
@@ -397,14 +401,14 @@
                   <td>
                     <div class="bz-art-row-actions">
                       <button type="button" class="bz-art-btn bz-art-btn-sm btn-edit-item" title="Upraviť" data-item-id="<%= item.id %>" data-custom-name="<%= item.custom_name || '' %>" data-custom-brand="<%= item.custom_brand || '' %>" data-override-score="<%= item.override_score != null ? item.override_score : '' %>" data-cover-media="<%= item.cover_media_id || '' %>"
-                                data-custom-url="<%= item.custom_url || '' %>" <% criteria.forEach(c => {
+                                data-custom-url="<%= item.custom_url || '' %>" data-ean="<%= item.ean || '' %>" <% criteria.forEach(c => {
                                   const val = item.values.find(v => Number(v.criterion_id) === c.id);
                                   const numVal = val && val.value_decimal != null ? Number(val.value_decimal) : '';
                                   const txtVal = val && val.value_text ? val.value_text : '';
-                                %>data-crit<%= c.id %>="<%= numVal || txtVal %>" <% }) %>>
+                                %>data-crit<%= c.id %>="<%= numVal !== '' ? numVal : txtVal %>" <% }) %>>
                         <i class="bi bi-pencil"></i>
                       </button>
-                      <button type="button" class="bz-art-btn bz-art-btn-sm bz-art-btn-danger btn-delete-item" title="Odobrať" data-item-id="<%= item.id %>" data-name="<%= (item.display_name || '').replace(/"/g, '&quot;') %>">
+                      <button type="button" class="bz-art-btn bz-art-btn-sm bz-art-btn-danger btn-delete-item" title="Odobrať" data-item-id="<%= item.id %>" data-name="<%= item.display_name || '' %>">
                         <i class="bi bi-trash"></i>
                       </button>
                     </div>
@@ -448,10 +452,13 @@
                     <input type="url" class="form-control form-control-sm" id="edit-custom-url" name="custom_url" maxlength="500" placeholder="https://www.heureka.sk/...">
                   </div>
                   <div style="margin-bottom:14px">
+                    <label class="bz-art-field-label">EAN</label>
+                    <input type="text" class="form-control form-control-sm" id="edit-ean" name="ean" maxlength="20" inputmode="numeric" placeholder="cena sa načíta z feedu obchodu">
+                  </div>
+                  <div style="margin-bottom:14px">
                     <label class="bz-art-field-label">Fotka produktu</label>
                     <div class="input-group input-group-sm">
                       <input type="number" class="form-control" id="edit-cover-media" name="cover_media_id" placeholder="Media ID">
-                      <button type="button" class="btn btn-outline-secondary bz-media-pick-btn" data-target="#edit-cover-media">📁</button>
                     </div>
                   </div>
                   <div class="row g-2" style="margin-bottom:14px" id="edit-criteria-values">
@@ -577,7 +584,7 @@
           <div id="options-list" style="margin-bottom:12px"></div>
           <div class="row g-2" id="options-add-row">
             <div class="col-md-4"><input type="text" class="form-control form-control-sm" id="opt-label" placeholder="Názov"></div>
-            <div class="col-md-3"><input type="number" class="form-control form-control-sm" id="opt-icon-media" placeholder="Media ID ikony"></div>
+            <div class="col-md-3"><input type="number" class="form-control form-control-sm" id="opt-icon-media" data-field="icon_media_id" placeholder="Media ID ikony"></div>
             <div class="col-md-3"><input type="text" class="form-control form-control-sm" id="opt-description" placeholder="Popis (voliteľný)"></div>
             <div class="col-md-2"><button type="button" class="bz-art-btn bz-art-btn-sm bz-art-btn-accent" style="width:100%" id="opt-add-btn"><i class="bi bi-plus-lg"></i></button></div>
           </div>
@@ -613,6 +620,7 @@
   <%- include('../partials/scripts') %>
 
   <% if (!isNew) { %>
+  <script src="/admin/static/js/admin-media-picker.js" defer></script>
   <script src="/admin/static/js/admin-ranking-edit.js" defer></script>
   <script src="/admin/static/js/admin-ranking-options.js" defer></script>
   <% } %>

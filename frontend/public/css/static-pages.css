@@ -797,7 +797,7 @@
   }
 
   .sp-body {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 32px;
   }
   .sp-toc {
@@ -821,28 +821,28 @@
   .sp-values,
   .sp-team,
   .sp-channels {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .sp-form-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .sp-office {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .sp-rights {
     grid-template-columns: 1fr 1fr;
   }
   .sp-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 4px;
   }
   .sp-foot {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 600px) {
   .sp-rights {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .sp-section-head {
     gap: 8px;
@@ -871,7 +871,7 @@
   margin: 0 auto;
 }
 .sp-body:has(.sp-content-full) {
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* === Flash alerts === */
@@ -924,4 +924,13 @@
   background: oklch(0.7 0.2 145);
   border-radius: 50%;
   display: inline-block;
+}
+
+/* Široká tabuľka sa na mobile posúva vo vlastnom ráme */
+@media (max-width: 600px) {
+  .sp-table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+  }
 }

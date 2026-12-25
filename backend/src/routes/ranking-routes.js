@@ -14,8 +14,15 @@ const express = require('express');
 const db = require('../db');
 const log = require('../logger');
 const bannerLoader = require('../utils/banner-loader');
-const config = require('../../../config');
 const seo = require('../utils/seo');
+const siteSettings = require('../utils/settings');
+const { redirectOldSlug } = require('../utils/slug-redirects');
+const { loadOffers, formatPrice } = require('../integrations/affiliate-feeds');
+const {
+  computeItemScore,
+  formatCriterionValue,
+  sortRankingItems,
+} = require('../utils/ranking-score');
 
 const router = express.Router();
 
@@ -32,6 +39,17 @@ async function loadRankingItems(rankingId, ranking) {
     .leftJoin('articles', 'ranking_items.article_id', 'articles.id')
     .leftJoin('media', 'articles.cover_media_id', 'media.id')
     .where('ranking_items.ranking_id', rankingId)
+    .where(function () {
+      // Koncept, kôš ani článok starší než limit rebríčka do poradia nepatria
+      this.whereNull('ranking_items.article_id').orWhere(function () {
+        this.where('articles.status', 'published');
+        if (ranking.max_age_months) {
+          this.whereRaw('articles.published_at >= NOW() - INTERVAL ? MONTH', [
+            ranking.max_age_months,
+          ]);
+        }
+      });
+    })
     .leftJoin('media as item_media', 'ranking_items.cover_media_id', 'item_media.id')
     .select(
       'ranking_items.*',
@@ -55,6 +73,8 @@ async function loadRankingItems(rankingId, ranking) {
       valuesMap.get(v.ranking_item_id).push(v);
     }
   }
+
+  const offers = await loadOffers(items.map((i) => i.ean));
 
   // Nájdi price kritérium (ak existuje)
   const priceCriterion = criteria.find((c) => c.field_type === 'price');
@@ -86,6 +106,12 @@ async function loadRankingItems(rankingId, ranking) {
     } else {
       item.price = '';
     }
+    // Aktuálna cena z feedu obchodu má prednosť pred ručne zadanou
+    const offer = item.ean ? (offers.get(item.ean) || [])[0] : null;
+    if (offer) {
+      item.price = formatPrice(offer);
+      if (!item.url) item.url = offer.url;
+    }
     if (dateCriterion) {
       const dateVal = item.values.find((v) => Number(v.criterion_id) === dateCriterion.id);
       item.date = dateVal && dateVal.value_text ? dateVal.value_text : '';
@@ -94,21 +120,7 @@ async function loadRankingItems(rankingId, ranking) {
     }
 
     // Skóre
-    if (item.override_score !== null && item.override_score !== undefined) {
-      item.score = Number(item.override_score);
-    } else {
-      const numericVals = item.values
-        .filter((v) => {
-          if (v.value_decimal === null) return false;
-          const criterion = criteria.find((c) => c.id === Number(v.criterion_id));
-          return criterion && criterion.field_type !== 'price';
-        })
-        .map((v) => Number(v.value_decimal));
-      item.score =
-        numericVals.length > 0
-          ? Math.round((numericVals.reduce((a, b) => a + b, 0) / numericVals.length) * 10) / 10
-          : null;
-    }
+    item.score = computeItemScore(item, criteria, item.values);
 
     // Scores array pre frontend (label + val), vynechaj price
     item.scores = criteria
@@ -142,19 +154,14 @@ async function loadRankingItems(rankingId, ranking) {
           label: c.name,
           val: numVal,
           text: val && val.value_text ? val.value_text : null,
+          display: formatCriterionValue(c, val),
           unit: c.unit,
           colorClass: colorClass,
         };
       });
   });
 
-  // Zoraď
-  if (ranking.admin_override) {
-    items.sort((a, b) => (a.manual_position || 999) - (b.manual_position || 999));
-  } else {
-    const dir = ranking.sort_direction === 'asc' ? -1 : 1;
-    items.sort((a, b) => ((b.score || 0) - (a.score || 0)) * dir);
-  }
+  sortRankingItems(items, ranking);
 
   items.forEach((item, idx) => {
     item.rank = idx + 1;
@@ -260,7 +267,7 @@ router.get('/rebricky', async (req, res, next) => {
 
     const rankingGroups = [];
     for (const r of rankings) {
-      const { items, criteria, groupData } = await loadRankingItems(r.id, r);
+      const { items, criteria } = await loadRankingItems(r.id, r);
       const top3 = items.slice(0, 3);
 
       let category = '';
@@ -299,7 +306,10 @@ router.get('/rebricky', async (req, res, next) => {
     res.render('ranking/index', {
       title: 'Rebríčky',
       currentPath: '/rebricky',
-      description: 'Aktuálne rebríčky a porovnania produktov na ' + config.app.name + '.',
+      description:
+        'Aktuálne rebríčky a porovnania produktov na ' +
+        siteSettings.siteName(await siteSettings.load()) +
+        '.',
       ...seo.buildListingSeo(req, '/rebricky'),
       jsonLd: seo.breadcrumbJsonLd(seo.getBaseUrl(req), [
         { name: 'Domov', path: '/' },
@@ -324,7 +334,7 @@ router.get('/rebricky/:slug', async (req, res, next) => {
       .where('slug', req.params.slug)
       .where('status', 'active')
       .first();
-    if (!ranking) return next();
+    if (!ranking) return redirectOldSlug(req, res, next, 'ranking', req.params.slug);
 
     const { items, criteria, groupData } = await loadRankingItems(ranking.id, ranking);
 
@@ -406,7 +416,7 @@ router.get('/rebricky/:slug/tabulka', async (req, res, next) => {
       .where('slug', req.params.slug)
       .where('status', 'active')
       .first();
-    if (!ranking) return next();
+    if (!ranking) return redirectOldSlug(req, res, next, 'ranking', req.params.slug);
 
     const { items, criteria, groupData } = await loadRankingItems(ranking.id, ranking);
 
@@ -421,7 +431,7 @@ router.get('/rebricky/:slug/tabulka', async (req, res, next) => {
 
     const scoreLabels = criteria
       .filter((c) => !['price', 'date', 'icon_group', 'info_group'].includes(c.field_type))
-      .map((c) => c.name);
+      .map((c) => ({ name: c.name, unit: c.unit, isNumeric: c.field_type !== 'text' }));
 
     const banners = await bannerLoader.getBannersForPositions(['ranking_top']);
 

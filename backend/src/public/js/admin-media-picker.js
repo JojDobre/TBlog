@@ -84,7 +84,6 @@
   var bsModal = null;
   var targetInput = null;
   var currentQuery = '';
-  var currentPage = 1;
   var multiMode = false;
   var multiCallback = null;
   var multiSelected = {}; // { id: item }
@@ -208,7 +207,6 @@
   // 4. Actions
   // =========================================================================
   function load(page, query) {
-    currentPage = page;
     currentQuery = query || '';
     showLoading(true);
     showEmpty(false);
@@ -445,18 +443,6 @@
   // =========================================================================
   // 7. Auto-attach to ALL media inputs
   // =========================================================================
-  function isMediaInput(input) {
-    if (input.type !== 'number' && input.type !== 'text') return false;
-    var name = input.name || '';
-    var field = input.getAttribute('data-field') || '';
-    var di = input.getAttribute('data-i') || '';
-    return (
-      name.indexOf('media_id') !== -1 ||
-      field.indexOf('media_id') !== -1 ||
-      di.indexOf('media_id') !== -1
-    );
-  }
-
   function wrapInput(input) {
     if (input.getAttribute('data-media-attached')) return;
     input.setAttribute('data-media-attached', '1');

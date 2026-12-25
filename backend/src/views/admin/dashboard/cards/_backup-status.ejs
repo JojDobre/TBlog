@@ -1,5 +1,6 @@
+<% const last = s.backup.last; const fresh = last && Date.now() - last.at < 36 * 3600000; %>
 <div class="stat-big">
-  <span class="big-n" style="color:var(--accent)">✓ OK</span>
-  <span class="big-l">posledný backup · pred 14 min</span>
-  <span class="big-sub">automatický · 30 min interval</span>
+  <span class="big-n" style="color:<%= fresh ? 'var(--accent)' : 'oklch(0.62 0.21 25)' %>"><%= fresh ? 'OK' : last ? 'Stará' : 'Žiadna' %></span>
+  <span class="big-l"><%= last ? 'posledná záloha ' + new Date(last.at).toLocaleString('sk-SK') : 'zatiaľ nebola vytvorená záloha' %></span>
+  <span class="big-sub"><%= s.backup.enabled ? 'automaticky každý deň o 2:15' : 'automatická záloha je vypnutá (BACKUP_ENABLED)' %></span>
 </div>

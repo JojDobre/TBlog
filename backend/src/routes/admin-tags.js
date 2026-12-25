@@ -21,6 +21,7 @@ const express = require('express');
 
 const db = require('../db');
 const log = require('../logger');
+const { recordSlugChange } = require('../utils/slug-redirects');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { generateToken } = require('../middleware/csrf');
 const {
@@ -254,6 +255,7 @@ router.post('/:id', async (req, res, next) => {
       description: value.description,
     });
 
+    await recordSlugChange('tag', id, existing.slug, finalSlug);
     log.info('tag updated', { id, slug: finalSlug, userId: req.user.id });
     res.redirect('/admin/tags?updated=1');
   } catch (err) {

@@ -11,6 +11,7 @@
 
 const express = require('express');
 const db = require('../db');
+const log = require('../logger');
 const config = require('../../../config');
 
 const router = express.Router();
@@ -30,10 +31,10 @@ router.get('/db', async (req, res) => {
     await db.raw('SELECT 1');
     res.json({ status: 'ok', db: 'connected' });
   } catch (err) {
+    log.error('health check: db unavailable', { err: err.message });
     res.status(503).json({
       status: 'error',
       db: 'disconnected',
-      message: err.message,
     });
   }
 });

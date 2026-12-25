@@ -83,17 +83,12 @@
   }
 
   function collectData() {
-    var data = {};
+    // Zoznamy posielame vždy, aj prázdne — inak by sa odškrtnutie neuložilo
+    var data = { category_ids: [], rubric_ids: [], tag_ids: [], related_ids: [] };
     var fd = new FormData(form);
     fd.forEach(function (val, key) {
       if (key === '_csrf') return;
-      if (
-        key === 'category_ids' ||
-        key === 'rubric_ids' ||
-        key === 'tag_ids' ||
-        key === 'position_ids'
-      ) {
-        if (!data[key]) data[key] = [];
+      if (Array.isArray(data[key])) {
         data[key].push(val);
       } else {
         data[key] = val;
@@ -162,6 +157,7 @@
     if ((e.ctrlKey || e.metaKey) && e.key === 's') {
       e.preventDefault();
       if (enabled) autosave();
+      else form.requestSubmit(); // vypnutý autosave → bežné uloženie
     }
   });
 

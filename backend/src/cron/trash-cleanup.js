@@ -19,7 +19,7 @@ const config = require('../../../config');
 
 module.exports = async function trashCleanup() {
   try {
-    const days = config.defaults.trashRetentionDays || 30;
+    const days = config.defaults.trashRetentionDays;
     const cutoff = new Date(Date.now() - days * 86_400_000);
 
     const candidates = await db('articles')

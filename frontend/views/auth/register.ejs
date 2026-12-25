@@ -71,7 +71,7 @@
                      value="<%= values.email %>"
                      required autocomplete="email" maxlength="255" />
             </div>
-            <small class="auth-field-hint">Použijeme len na rozlíšenie účtov.</small>
+            <small class="auth-field-hint">Slúži na obnovu zabudnutého hesla.</small>
           </label>
 
           <label class="auth-field">
@@ -149,9 +149,11 @@
               <span class="auth-check-box">
                 <svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg>
               </span>
-              <span>Súhlasím so <a class="auth-link" href="/gdpr" target="_blank">spracovaním osobných údajov</a></span>
+              <span>Súhlasím so <a class="auth-link" href="/ochrana-osobnych-udajov" target="_blank">spracovaním osobných údajov</a></span>
             </label>
           </div>
+
+          <%- include('../partials/turnstile') %>
 
           <button type="submit" class="btn btn-accent btn-lg auth-submit">
             Vytvoriť účet

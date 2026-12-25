@@ -87,7 +87,7 @@
                 <% } %>
 
                 <div class="bz-art-slug-row">
-                  <span class="bz-art-slug-prefix">kukni.tech/</span>
+                  <span class="bz-art-slug-prefix">/clanok/</span>
                   <input type="text" name="slug" id="slug" class="bz-art-slug-inp <%= errors.slug ? 'is-invalid' : '' %>" maxlength="255" pattern="[a-z0-9]+(-[a-z0-9]+)*" value="<%= article.slug || '' %>" placeholder="<%= isNew ? 'slug-sa-auto-generuje' : 'slug' %>">
                 </div>
                 <% if (errors.slug) { %>
@@ -174,6 +174,16 @@
                     <span class="bz-art-content-title"><i class="bi bi-search me-2"></i>SEO &amp; sociálne siete</span>
                   </div>
                   <div class="bz-art-content-body" style="display:flex;flex-direction:column;gap:18px;">
+                    <% if (aiEnabled) { %>
+                    <div class="bz-ai">
+                      <button type="button" class="bz-art-btn bz-art-btn-sm" data-ai-suggest>
+                        <i class="bi bi-stars"></i> Navrhnúť SEO, perex a tagy
+                      </button>
+                      <span class="bz-art-hint">Text článku sa odošle službe Anthropic. Návrhy pred použitím skontroluj.</span>
+                      <div data-ai-output></div>
+                    </div>
+                    <% } %>
+
                     <div>
                       <label for="seo_title" class="bz-art-field-label">SEO Title</label>
                       <input type="text" class="form-control <%= errors.seo_title ? 'is-invalid' : '' %>" id="seo_title" name="seo_title" maxlength="255" value="<%= article.seo_title || '' %>" placeholder="Ak prázdne, použije sa Názov článku">
@@ -559,6 +569,7 @@
   <script src="/admin/static/js/admin-article-ranking.js" defer></script>
   <script src="/admin/static/js/admin-article-tabs.js" defer></script>
   <script src="/admin/static/js/admin-article-autosave.js" defer></script>
+  <% if (aiEnabled) { %><script src="/admin/static/js/admin-article-ai.js" defer></script><% } %>
 </body>
 
 </html>

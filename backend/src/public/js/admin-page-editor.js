@@ -61,11 +61,12 @@
   // ---- Media preview ----
   function fetchMediaThumb(mediaId) {
     if (mediaCache[mediaId]) return Promise.resolve(mediaCache[mediaId]);
-    return fetch('/api/media/' + mediaId)
+    return fetch('/admin/articles/media-picker?ids=' + mediaId, { credentials: 'same-origin' })
       .then(function (r) {
         return r.ok ? r.json() : null;
       })
-      .then(function (d) {
+      .then(function (data) {
+        var d = data && data.items && data.items[0];
         if (d && d.thumbnail_path) {
           mediaCache[mediaId] = d;
           return d;
@@ -109,7 +110,7 @@
       case 'sp_team':
         return { type: 'sp_team', members: [{ name: '', role: '', bio: '' }] };
       case 'sp_contact_cta':
-        return { type: 'sp_contact_cta', title: '', text: '', email: '', show_pgp: false };
+        return { type: 'sp_contact_cta', title: '', text: '', email: '' };
       case 'sp_contact_form':
         return { type: 'sp_contact_form' };
       case 'sp_channels':
@@ -288,7 +289,7 @@
 
       arr.forEach(function (item, i) {
         var row = document.createElement('div');
-        row.className = 'bz-nested-row mb-2 p-2 border rounded bg-light';
+        row.className = 'bz-nested-row mb-2 p-2 border rounded';
         var html = '<div class="d-flex gap-1 flex-wrap">';
 
         config.fields.forEach(function (f) {

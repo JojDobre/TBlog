@@ -23,8 +23,15 @@
 const express = require('express');
 const db = require('../db');
 const log = require('../logger');
+const { recordSlugChange } = require('../utils/slug-redirects');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { generateToken } = require('../middleware/csrf');
+const {
+  computeItemScore,
+  sortRankingItems,
+  parseNumber,
+  formatCriterionValue,
+} = require('../utils/ranking-score');
 
 const router = express.Router();
 
@@ -67,10 +74,78 @@ async function ensureUniqueSlug(slug, excludeId) {
   }
 }
 
+/** Kritériá a položky rebríčka so skóre, v poradí ako na webe. */
+async function loadCriteriaAndItems(ranking) {
+  const criteria = await db('ranking_criteria')
+    .where('ranking_id', ranking.id)
+    .orderBy('display_order')
+    .orderBy('id');
+
+  // Načítaj položky s hodnotami
+  const items = await db('ranking_items')
+    .leftJoin('articles', 'ranking_items.article_id', 'articles.id')
+    .leftJoin('media', 'articles.cover_media_id', 'media.id')
+    .where('ranking_items.ranking_id', ranking.id)
+    .select(
+      'ranking_items.*',
+      'articles.title as article_title',
+      'articles.slug as article_slug',
+      'articles.type as article_type',
+      'media.thumbnail_path as cover_thumb'
+    )
+    .orderByRaw('COALESCE(ranking_items.manual_position, 999999)')
+    .orderBy('ranking_items.added_at', 'desc');
+
+  // Hodnoty pre položky
+  const itemIds = items.map((i) => i.id);
+  let valuesMap = new Map();
+  if (itemIds.length > 0) {
+    const vals = await db('ranking_item_values').whereIn('ranking_item_id', itemIds);
+    for (const v of vals) {
+      if (!valuesMap.has(v.ranking_item_id)) valuesMap.set(v.ranking_item_id, []);
+      valuesMap.get(v.ranking_item_id).push(v);
+    }
+  }
+
+  // Vypočítaj skóre pre každý item
+  items.forEach((item) => {
+    item.values = valuesMap.get(item.id) || [];
+    item.display_name = item.article_id ? item.article_title : item.custom_name;
+    item.display_brand = item.custom_brand || '';
+
+    item.computed_score = computeItemScore(item, criteria, item.values);
+  });
+
+  sortRankingItems(items, ranking, 'computed_score');
+
+  // Load option counts per item for icon_group/info_group display
+  const optionCounts = {};
+  if (items.length) {
+    const countRows = await db('ranking_item_options as rio')
+      .join('ranking_criterion_options as rco', 'rio.option_id', 'rco.id')
+      .whereIn(
+        'rio.ranking_item_id',
+        items.map((i) => i.id)
+      )
+      .select('rio.ranking_item_id', 'rco.criterion_id')
+      .count({ cnt: '*' })
+      .groupBy('rio.ranking_item_id', 'rco.criterion_id');
+    for (const r of countRows) {
+      if (!optionCounts[r.ranking_item_id]) optionCounts[r.ranking_item_id] = {};
+      optionCounts[r.ranking_item_id][r.criterion_id] = Number(r.cnt);
+    }
+    items.forEach((item) => {
+      item.optionCounts = optionCounts[item.id] || {};
+    });
+  }
+
+  return { criteria, items };
+}
+
 function validateRanking(body) {
   const errors = {};
   const name = String(body.name || '').trim();
-  const slug = String(body.slug || '').trim();
+  const slug = slugify(String(body.slug || '').trim());
   const description = String(body.description || '').trim() || null;
   const status = ['active', 'archived'].includes(body.status) ? body.status : 'active';
   const adminOverride = body.admin_override === '1' ? 1 : 0;
@@ -88,7 +163,7 @@ function validateRanking(body) {
 
   if (!name || name.length < 2) errors.name = 'Názov musí mať aspoň 2 znaky.';
   if (name.length > 160) errors.name = 'Názov max 160 znakov.';
-  if (maxAgeMonths !== null && (isNaN(maxAgeMonths) || maxAgeMonths < 1)) {
+  if (maxAgeMonths !== null && (isNaN(maxAgeMonths) || maxAgeMonths < 1 || maxAgeMonths > 1200)) {
     errors.max_age_months = 'Musí byť kladné celé číslo alebo prázdne.';
   }
 
@@ -134,11 +209,8 @@ function validateCriterion(body) {
   if (name.length > 80) errors.name = 'Max 80 znakov.';
   if (!validTypes.includes(fieldType)) errors.field_type = 'Neplatný typ.';
 
-  const colorMax =
-    body.color_max !== undefined && body.color_max !== '' ? parseFloat(body.color_max) : null;
-  const colorRefCriterionId = body.color_ref_criterion_id
-    ? Number(body.color_ref_criterion_id)
-    : null;
+  const colorMax = parseNumber(body.color_max);
+  const colorRefCriterionId = Number(body.color_ref_criterion_id) || null;
 
   return {
     value: {
@@ -276,90 +348,7 @@ router.get('/:id/edit', async (req, res, next) => {
     if (!ranking)
       return res.redirect('/admin/rankings?err=' + encodeURIComponent('Rebríček nenájdený.'));
 
-    const criteria = await db('ranking_criteria')
-      .where('ranking_id', id)
-      .orderBy('display_order')
-      .orderBy('id');
-
-    // Načítaj položky s hodnotami
-    const items = await db('ranking_items')
-      .leftJoin('articles', 'ranking_items.article_id', 'articles.id')
-      .leftJoin('media', 'articles.cover_media_id', 'media.id')
-      .where('ranking_items.ranking_id', id)
-      .select(
-        'ranking_items.*',
-        'articles.title as article_title',
-        'articles.slug as article_slug',
-        'articles.type as article_type',
-        'media.thumbnail_path as cover_thumb'
-      )
-      .orderByRaw('COALESCE(ranking_items.manual_position, 999999)')
-      .orderBy('ranking_items.added_at', 'desc');
-
-    // Hodnoty pre položky
-    const itemIds = items.map((i) => i.id);
-    let valuesMap = new Map();
-    if (itemIds.length > 0) {
-      const vals = await db('ranking_item_values').whereIn('ranking_item_id', itemIds);
-      for (const v of vals) {
-        if (!valuesMap.has(v.ranking_item_id)) valuesMap.set(v.ranking_item_id, []);
-        valuesMap.get(v.ranking_item_id).push(v);
-      }
-    }
-
-    // Vypočítaj skóre pre každý item
-    items.forEach((item) => {
-      item.values = valuesMap.get(item.id) || [];
-      item.display_name = item.article_id ? item.article_title : item.custom_name;
-      item.display_brand = item.custom_brand || '';
-
-      if (item.override_score !== null && item.override_score !== undefined) {
-        item.computed_score = Number(item.override_score);
-      } else {
-        // Načítaj IDs kritérií, ktoré nie sú numerické (date, text) a price
-        const excludeCritIds = new Set(
-          criteria.filter((c) => ['date', 'text', 'price'].includes(c.field_type)).map((c) => c.id)
-        );
-        const numericVals = item.values
-          .filter((v) => v.value_decimal !== null && !excludeCritIds.has(Number(v.criterion_id)))
-          .map((v) => Number(v.value_decimal));
-        item.computed_score =
-          numericVals.length > 0
-            ? Math.round((numericVals.reduce((a, b) => a + b, 0) / numericVals.length) * 10) / 10
-            : null;
-      }
-    });
-
-    // Zoraď podľa admin_override alebo computed_score
-    if (ranking.admin_override) {
-      items.sort((a, b) => (a.manual_position || 999) - (b.manual_position || 999));
-    } else {
-      items.sort((a, b) => {
-        const dir = ranking.sort_direction === 'asc' ? 1 : -1;
-        return ((b.computed_score || 0) - (a.computed_score || 0)) * dir;
-      });
-    }
-
-    // Load option counts per item for icon_group/info_group display
-    const optionCounts = {};
-    if (items.length) {
-      const countRows = await db('ranking_item_options as rio')
-        .join('ranking_criterion_options as rco', 'rio.option_id', 'rco.id')
-        .whereIn(
-          'rio.ranking_item_id',
-          items.map((i) => i.id)
-        )
-        .select('rio.ranking_item_id', 'rco.criterion_id')
-        .count({ cnt: '*' })
-        .groupBy('rio.ranking_item_id', 'rco.criterion_id');
-      for (const r of countRows) {
-        if (!optionCounts[r.ranking_item_id]) optionCounts[r.ranking_item_id] = {};
-        optionCounts[r.ranking_item_id][r.criterion_id] = Number(r.cnt);
-      }
-      items.forEach((item) => {
-        item.optionCounts = optionCounts[item.id] || {};
-      });
-    }
+    const { criteria, items } = await loadCriteriaAndItems(ranking);
 
     res.render('admin/rankings/edit', {
       title: 'Upraviť rebríček',
@@ -372,6 +361,7 @@ router.get('/:id/edit', async (req, res, next) => {
       flash: buildFlash(req),
       csrfToken: generateToken(req, res),
       isNew: false,
+      formatCriterionValue,
     });
   } catch (err) {
     next(err);
@@ -393,24 +383,23 @@ router.post('/:id', async (req, res, next) => {
     const { value, errors } = validateRanking(req.body);
 
     if (Object.keys(errors).length > 0) {
-      const criteria = await db('ranking_criteria')
-        .where('ranking_id', id)
-        .orderBy('display_order');
+      const { criteria, items } = await loadCriteriaAndItems({ ...value, id });
       return res.status(400).render('admin/rankings/edit', {
         title: 'Upraviť rebríček',
         currentPath: '/admin/rankings',
         pageTitle: value.name || existing.name,
         ranking: { id, ...value },
         criteria,
-        items: [],
+        items,
         errors,
         flash: {},
         csrfToken: generateToken(req, res),
         isNew: false,
+        formatCriterionValue,
       });
     }
 
-    let finalSlug = value.slug || slugify(value.name);
+    let finalSlug = value.slug || slugify(value.name) || existing.slug;
     if (finalSlug !== existing.slug) {
       finalSlug = await ensureUniqueSlug(finalSlug, id);
     }
@@ -437,6 +426,7 @@ router.post('/:id', async (req, res, next) => {
         methodology: value.methodology,
       });
 
+    await recordSlugChange('ranking', id, existing.slug, finalSlug);
     log.info('ranking updated', { id, slug: finalSlug, userId: req.user.id });
     res.redirect(`/admin/rankings/${id}/edit?updated=1`);
   } catch (err) {
@@ -521,6 +511,28 @@ router.post('/:id/criteria', async (req, res, next) => {
   }
 });
 
+// REORDER criteria
+router.post('/:id/criteria/reorder', async (req, res, next) => {
+  try {
+    const rankingId = Number(req.params.id);
+    const order = req.body.order; // array of criterion IDs
+    if (!Array.isArray(order)) return res.status(400).json({ error: 'Chýba pole order.' });
+
+    await db.transaction(async (trx) => {
+      for (let i = 0; i < order.length; i++) {
+        await trx('ranking_criteria')
+          .where('id', Number(order[i]))
+          .where('ranking_id', rankingId)
+          .update({ display_order: i });
+      }
+    });
+
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // UPDATE criterion
 router.post('/:id/criteria/:cid', async (req, res, next) => {
   try {
@@ -588,36 +600,51 @@ router.post('/:id/criteria/:cid/delete', async (req, res, next) => {
   }
 });
 
-// REORDER criteria
-router.post('/:id/criteria/reorder', async (req, res, next) => {
-  try {
-    const rankingId = Number(req.params.id);
-    const order = req.body.order; // array of criterion IDs
-    if (!Array.isArray(order)) return res.status(400).json({ error: 'Chýba pole order.' });
-
-    await db.transaction(async (trx) => {
-      for (let i = 0; i < order.length; i++) {
-        await trx('ranking_criteria')
-          .where('id', Number(order[i]))
-          .where('ranking_id', rankingId)
-          .update({ display_order: i });
-      }
-    });
-
-    res.json({ ok: true });
-  } catch (err) {
-    next(err);
-  }
-});
-
 require('./admin-ranking-items')(router);
 
 // =========================================================================
 // Criterion options (icon_group / info_group)
 // =========================================================================
 
+/** Možnosti patria kritériu tohto rebríčka; cudzie ID skončí ako 404. */
+async function requireCriterion(req, res, next) {
+  try {
+    const criterion = await db('ranking_criteria')
+      .where({ id: Number(req.params.cid) || 0, ranking_id: Number(req.params.id) || 0 })
+      .first('id');
+    return criterion ? next() : res.status(404).json({ error: 'Kritérium nenájdené.' });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function readOption(body, criterionId, optionId = null) {
+  const value = {
+    parent_id: Number(body.parent_id) || null,
+    label: String(body.label || '').trim(),
+    description: String(body.description || '').trim() || null,
+    icon_media_id: Number(body.icon_media_id) || null,
+    is_filterable: body.is_filterable === '1' || body.is_filterable === true ? 1 : 0,
+    display_order: Math.max(0, parseInt(body.display_order, 10) || 0),
+  };
+  if (!value.label || value.label.length > 200) {
+    return { error: 'Názov je povinný (max 200 znakov).' };
+  }
+  if (value.icon_media_id && !(await db('media').where('id', value.icon_media_id).first('id'))) {
+    return { error: 'Obrázok s týmto ID neexistuje.' };
+  }
+  if (value.parent_id) {
+    const parent = await db('ranking_criterion_options')
+      .where({ id: value.parent_id, criterion_id: criterionId })
+      .whereNull('parent_id')
+      .first('id');
+    if (!parent || parent.id === optionId) return { error: 'Nadradená možnosť neexistuje.' };
+  }
+  return { value };
+}
+
 // LIST options for a criterion (JSON)
-router.get('/:id/criteria/:cid/options', async (req, res, next) => {
+router.get('/:id/criteria/:cid/options', requireCriterion, async (req, res, next) => {
   try {
     const options = await db('ranking_criterion_options')
       .where('criterion_id', req.params.cid)
@@ -647,18 +674,14 @@ router.get('/:id/criteria/:cid/options', async (req, res, next) => {
 });
 
 // ADD option
-router.post('/:id/criteria/:cid/options', async (req, res, next) => {
+router.post('/:id/criteria/:cid/options', requireCriterion, async (req, res, next) => {
   try {
-    const { label, description, icon_media_id, parent_id, is_filterable, display_order } = req.body;
-    if (!label || !label.trim()) return res.status(400).json({ error: 'Label je povinný.' });
+    const criterionId = Number(req.params.cid);
+    const { value, error } = await readOption(req.body, criterionId);
+    if (error) return res.status(400).json({ error });
     const [id] = await db('ranking_criterion_options').insert({
-      criterion_id: Number(req.params.cid),
-      parent_id: parent_id ? Number(parent_id) : null,
-      label: label.trim(),
-      description: (description || '').trim() || null,
-      icon_media_id: icon_media_id ? Number(icon_media_id) : null,
-      is_filterable: is_filterable === '1' || is_filterable === true ? 1 : 0,
-      display_order: Number(display_order) || 0,
+      ...value,
+      criterion_id: criterionId,
     });
     res.json({ ok: true, id });
   } catch (err) {
@@ -667,20 +690,15 @@ router.post('/:id/criteria/:cid/options', async (req, res, next) => {
 });
 
 // UPDATE option
-router.post('/:id/criteria/:cid/options/:oid', async (req, res, next) => {
+router.post('/:id/criteria/:cid/options/:oid', requireCriterion, async (req, res, next) => {
   try {
-    const { label, description, icon_media_id, parent_id, is_filterable, display_order } = req.body;
-    if (!label || !label.trim()) return res.status(400).json({ error: 'Label je povinný.' });
+    const criterionId = Number(req.params.cid);
+    const optionId = Number(req.params.oid) || 0;
+    const { value, error } = await readOption(req.body, criterionId, optionId);
+    if (error) return res.status(400).json({ error });
     await db('ranking_criterion_options')
-      .where('id', req.params.oid)
-      .update({
-        parent_id: parent_id ? Number(parent_id) : null,
-        label: label.trim(),
-        description: (description || '').trim() || null,
-        icon_media_id: icon_media_id ? Number(icon_media_id) : null,
-        is_filterable: is_filterable === '1' || is_filterable === true ? 1 : 0,
-        display_order: Number(display_order) || 0,
-      });
+      .where({ id: optionId, criterion_id: criterionId })
+      .update(value);
     res.json({ ok: true });
   } catch (err) {
     next(err);
@@ -688,9 +706,11 @@ router.post('/:id/criteria/:cid/options/:oid', async (req, res, next) => {
 });
 
 // DELETE option
-router.post('/:id/criteria/:cid/options/:oid/delete', async (req, res, next) => {
+router.post('/:id/criteria/:cid/options/:oid/delete', requireCriterion, async (req, res, next) => {
   try {
-    await db('ranking_criterion_options').where('id', req.params.oid).del();
+    await db('ranking_criterion_options')
+      .where({ id: Number(req.params.oid) || 0, criterion_id: Number(req.params.cid) })
+      .del();
     res.json({ ok: true });
   } catch (err) {
     next(err);
@@ -702,7 +722,7 @@ router.post('/:id/criteria/:cid/options/:oid/delete', async (req, res, next) => 
 // =========================================================================
 
 // GET selected options for item + criterion
-router.get('/:id/items/:itemId/options/:cid', async (req, res, next) => {
+router.get('/:id/items/:itemId/options/:cid', requireCriterion, async (req, res, next) => {
   try {
     const selected = await db('ranking_item_options as rio')
       .join('ranking_criterion_options as rco', 'rio.option_id', 'rco.id')
@@ -716,7 +736,7 @@ router.get('/:id/items/:itemId/options/:cid', async (req, res, next) => {
 });
 
 // SAVE selected options for item + criterion
-router.post('/:id/items/:itemId/options/:cid', async (req, res, next) => {
+router.post('/:id/items/:itemId/options/:cid', requireCriterion, async (req, res, next) => {
   try {
     const itemId = Number(req.params.itemId);
     const criterionId = Number(req.params.cid);
@@ -724,6 +744,10 @@ router.post('/:id/items/:itemId/options/:cid', async (req, res, next) => {
     const allOptIds = await db('ranking_criterion_options')
       .where('criterion_id', criterionId)
       .pluck('id');
+    const item = await db('ranking_items')
+      .where({ id: itemId, ranking_id: Number(req.params.id) || 0 })
+      .first();
+    if (!item) return res.status(404).json({ error: 'Položka nenájdená.' });
     // Delete existing
     await db('ranking_item_options')
       .where('ranking_item_id', itemId)
@@ -733,7 +757,7 @@ router.post('/:id/items/:itemId/options/:cid', async (req, res, next) => {
     let rawIds = req.body.option_ids;
     if (!rawIds) rawIds = [];
     else if (!Array.isArray(rawIds)) rawIds = [rawIds];
-    const selectedIds = rawIds.map(Number).filter((n) => n > 0);
+    const selectedIds = [...new Set(rawIds.map(Number))].filter((n) => allOptIds.includes(n));
     if (selectedIds.length) {
       await db('ranking_item_options').insert(
         selectedIds.map((oid) => ({

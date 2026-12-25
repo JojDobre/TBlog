@@ -3,7 +3,7 @@
 <% } else { %>
 <ol class="stat-rank">
   <% s.topAuthors.forEach((a, i) => { %>
-  <li><span class="rk"><%= i+1 %></span><a href="/admin/users/<%= a.id %>" class="rk-t"><%= a.nickname %></a><span class="rk-v"><%= a.cnt %> článkov</span></li>
+  <li><span class="rk"><%= i+1 %></span><% if (user.role === 'admin') { %><a href="/admin/users/<%= a.id %>" class="rk-t"><%= a.nickname %></a><% } else { %><span class="rk-t"><%= a.nickname %></span><% } %><span class="rk-v"><%= a.cnt %> článkov</span></li>
   <% }) %>
 </ol>
 <% } %>

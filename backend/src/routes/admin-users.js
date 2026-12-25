@@ -7,6 +7,7 @@
  * POST /:id/ban             — zabanovanie
  * POST /:id/unban           — odbanovanie
  * POST /:id/reset-password  — reset hesla (manuálne alebo generované)
+ * POST /:id/disable-2fa     — vypnutie dvojfaktorového prihlásenia
  * POST /:id/delete          — permanentné zmazanie
  */
 
@@ -20,6 +21,7 @@ const log = require('../logger');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { generateToken } = require('../middleware/csrf');
 const auth = require('../utils/auth');
+const totp = require('../utils/totp');
 
 const router = express.Router();
 router.use(requireAuth());
@@ -55,6 +57,17 @@ const TABS = [
   { key: 'reader', label: 'Čitatelia' },
   { key: 'banned', label: 'Zablokovaní' },
 ];
+
+// Akcie nad neexistujúcim účtom by padli na cudzom kľúči alebo hlásili úspech
+router.param('id', async (req, res, next, raw) => {
+  try {
+    const id = parseId(raw);
+    if (id && (await db('users').where('id', id).first('id'))) return next();
+    return res.redirect('/admin/users?err=' + encodeURIComponent('Používateľ nenájdený'));
+  } catch (err) {
+    return next(err);
+  }
+});
 
 // ---------------------------------------------------------------------------
 // LIST
@@ -155,72 +168,77 @@ router.get('/', async (req, res, next) => {
 // DETAIL
 // ---------------------------------------------------------------------------
 
+async function renderDetail(req, res, id, { flash = buildFlash(req), generatedPassword } = {}) {
+  const user = await db('users')
+    .leftJoin('media', 'users.avatar_media_id', 'media.id')
+    .where('users.id', id)
+    .select('users.*', db.raw('media.thumbnail_path as avatar_path'))
+    .first();
+
+  if (!user) return res.redirect('/admin/users?err=Používateľ nenájdený');
+
+  // Social links
+  const socialLinks = await db('user_social_links').where('user_id', id).orderBy('platform');
+
+  // Ban history
+  const bans = await db('user_bans')
+    .leftJoin('users as admin', 'user_bans.banned_by', 'admin.id')
+    .where('user_bans.user_id', id)
+    .select('user_bans.*', 'admin.nickname as admin_nickname')
+    .orderBy('user_bans.created_at', 'desc');
+
+  // Recent comments
+  const comments = await db('comments')
+    .leftJoin('articles', 'comments.article_id', 'articles.id')
+    .where('comments.user_id', id)
+    .select(
+      'comments.id',
+      'comments.content',
+      'comments.is_deleted_by_admin',
+      'comments.created_at',
+      'articles.title as article_title',
+      'articles.slug as article_slug'
+    )
+    .orderBy('comments.created_at', 'desc')
+    .limit(20);
+
+  // Stats
+  const stats = {};
+  stats.comments = await db('comments')
+    .where('user_id', id)
+    .count({ c: '*' })
+    .first()
+    .then((r) => Number(r.c));
+  stats.articles = await db('articles')
+    .where('author_id', id)
+    .count({ c: '*' })
+    .first()
+    .then((r) => Number(r.c));
+
+  res.render('admin/users/detail', {
+    title: user.nickname,
+    currentPath: '/admin/users',
+    pageTitle: user.nickname,
+    u: user,
+    socialLinks,
+    bans,
+    comments,
+    stats,
+    flash,
+    generatedPassword: generatedPassword || null,
+    has2fa: totp.isEnabled(user),
+    csrfToken: generateToken(req, res),
+    minPasswordLength: auth.MIN_PASSWORD_LENGTH,
+  });
+}
+
 router.get('/:id', async (req, res, next) => {
   try {
     const id = parseId(req.params.id);
     if (!id) return res.redirect('/admin/users');
-
-    const user = await db('users')
-      .leftJoin('media', 'users.avatar_media_id', 'media.id')
-      .where('users.id', id)
-      .select('users.*', db.raw('media.thumbnail_path as avatar_path'))
-      .first();
-
-    if (!user) return res.redirect('/admin/users?err=Používateľ nenájdený');
-
-    // Social links
-    const socialLinks = await db('user_social_links').where('user_id', id).orderBy('platform');
-
-    // Ban history
-    const bans = await db('user_bans')
-      .leftJoin('users as admin', 'user_bans.banned_by', 'admin.id')
-      .where('user_bans.user_id', id)
-      .select('user_bans.*', 'admin.nickname as admin_nickname')
-      .orderBy('user_bans.created_at', 'desc');
-
-    // Recent comments
-    const comments = await db('comments')
-      .leftJoin('articles', 'comments.article_id', 'articles.id')
-      .where('comments.user_id', id)
-      .select(
-        'comments.id',
-        'comments.content',
-        'comments.is_deleted_by_admin',
-        'comments.created_at',
-        'articles.title as article_title',
-        'articles.slug as article_slug'
-      )
-      .orderBy('comments.created_at', 'desc')
-      .limit(20);
-
-    // Stats
-    const stats = {};
-    stats.comments = await db('comments')
-      .where('user_id', id)
-      .count({ c: '*' })
-      .first()
-      .then((r) => Number(r.c));
-    stats.articles = await db('articles')
-      .where('author_id', id)
-      .count({ c: '*' })
-      .first()
-      .then((r) => Number(r.c));
-
-    res.render('admin/users/detail', {
-      title: user.nickname,
-      currentPath: '/admin/users',
-      pageTitle: user.nickname,
-      u: user,
-      socialLinks,
-      bans,
-      comments,
-      stats,
-      flash: buildFlash(req),
-      csrfToken: generateToken(req, res),
-      minPasswordLength: auth.MIN_PASSWORD_LENGTH,
-    });
+    return await renderDetail(req, res, id);
   } catch (err) {
-    next(err);
+    return next(err);
   }
 });
 
@@ -240,7 +258,7 @@ router.post('/:id/role', async (req, res, next) => {
     }
 
     // Nemôžeš zmeniť rolu sám sebe
-    if (id === req.user.id) {
+    if (id === Number(req.user.id)) {
       return res.redirect(`/admin/users/${id}?err=Nemôžeš zmeniť vlastnú rolu`);
     }
 
@@ -262,7 +280,7 @@ router.post('/:id/ban', async (req, res, next) => {
     const id = parseId(req.params.id);
     if (!id) return res.redirect('/admin/users?err=Neplatné ID');
 
-    if (id === req.user.id) {
+    if (id === Number(req.user.id)) {
       return res.redirect(`/admin/users/${id}?err=Nemôžeš zablokovať sám seba`);
     }
 
@@ -271,7 +289,11 @@ router.post('/:id/ban', async (req, res, next) => {
         .trim()
         .slice(0, 1000) || null;
 
+    const { is_banned: alreadyBanned } = await db('users').where('id', id).first('is_banned');
+    if (alreadyBanned) return res.redirect(`/admin/users/${id}?err=Používateľ už je zablokovaný`);
+
     await db('users').where('id', id).update({ is_banned: true });
+    await auth.destroyUserSessions(id);
     await db('user_bans').insert({
       user_id: id,
       banned_by: req.user.id,
@@ -336,19 +358,38 @@ router.post('/:id/reset-password', async (req, res, next) => {
       newPassword = generateRandomPassword();
     }
 
-    await auth.changePassword(id, newPassword);
+    // Pri zmene vlastného hesla zostane admin prihlásený na tomto zariadení
+    await auth.changePassword(id, newPassword, {
+      keepSid: id === Number(req.user.id) ? req.sessionID : null,
+    });
     log.info('admin password reset', { userId: id, mode, adminId: req.user.id });
 
-    if (mode === 'generate') {
-      // Zobraz vygenerované heslo cez flash
-      return res.redirect(
-        `/admin/users/${id}?success=${encodeURIComponent('Nové heslo: ' + newPassword)}`
-      );
+    if (mode !== 'manual') {
+      // Heslo ide len do tela odpovede — nikdy nie do adresy (história, logy)
+      res.setHeader('Cache-Control', 'no-store');
+      return await renderDetail(req, res, id, { generatedPassword: newPassword });
     }
 
     res.redirect(`/admin/users/${id}?success=Heslo bolo zmenené`);
   } catch (err) {
     next(err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// VYPNUTIE 2FA — keď používateľ stratí telefón aj záložné kódy
+// ---------------------------------------------------------------------------
+
+router.post('/:id/disable-2fa', async (req, res, next) => {
+  try {
+    const id = parseId(req.params.id);
+    if (!id) return res.redirect('/admin/users?err=Neplatné ID');
+    if (id === Number(req.user.id)) return res.redirect('/profil/2fa');
+    await totp.disable(id);
+    log.info('admin disabled 2fa', { userId: id, adminId: req.user.id });
+    return res.redirect(`/admin/users/${id}?success=Dvojfaktorové prihlásenie bolo vypnuté`);
+  } catch (err) {
+    return next(err);
   }
 });
 
@@ -361,13 +402,20 @@ router.post('/:id/delete', async (req, res, next) => {
     const id = parseId(req.params.id);
     if (!id) return res.redirect('/admin/users?err=Neplatné ID');
 
-    if (id === req.user.id) {
+    if (id === Number(req.user.id)) {
       return res.redirect(`/admin/users/${id}?err=Nemôžeš zmazať vlastný účet`);
     }
 
     const user = await db('users').where('id', id).first();
     if (!user) return res.redirect('/admin/users?err=Používateľ nenájdený');
 
+    const owned = await db('articles').where('author_id', id).count({ c: '*' }).first();
+    if (Number(owned.c) > 0) {
+      const err = `${user.nickname} je autorom článkov (${owned.c}), preto sa účet nedá zmazať. Môžeš ho zablokovať.`;
+      return res.redirect(`/admin/users/${id}?err=${encodeURIComponent(err)}`);
+    }
+
+    await auth.destroyUserSessions(id);
     await db('users').where('id', id).del();
     log.info('admin user deleted', { userId: id, nickname: user.nickname, adminId: req.user.id });
 

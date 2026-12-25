@@ -13,8 +13,9 @@ router.use(requireAuth());
 router.use(requireRole('admin', 'editor'));
 const db = require('../db');
 const log = require('../logger');
+const { recordSlugChange } = require('../utils/slug-redirects');
 const pages = require('../utils/pages');
-const { generateToken } = require('../middleware/csrf');
+const pageMenu = require('../utils/page-menu');
 
 // =========================================================================
 // LIST
@@ -150,6 +151,7 @@ router.post('/', async (req, res, next) => {
       display_order: value.display_order,
     });
 
+    pageMenu.bump();
     log.info('page created', { id, slug: finalSlug, userId: req.user.id });
     res.redirect(`/admin/pages/${id}/edit?created=1`);
   } catch (err) {
@@ -256,6 +258,8 @@ router.post('/:id', async (req, res, next) => {
         display_order: value.display_order,
       });
 
+    await recordSlugChange('page', id, existing.slug, finalSlug);
+    pageMenu.bump();
     log.info('page updated', { id, slug: finalSlug, userId: req.user.id });
     res.redirect(`/admin/pages/${id}/edit?updated=1`);
   } catch (err) {
@@ -278,6 +282,7 @@ router.post('/:id/delete', async (req, res, next) => {
     }
 
     await db('pages').where('id', id).del();
+    pageMenu.bump();
     log.info('page deleted', { id, slug: pg.slug, userId: req.user.id });
     res.redirect('/admin/pages?deleted=1');
   } catch (err) {

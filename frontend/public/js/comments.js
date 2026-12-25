@@ -32,7 +32,6 @@
 
   var currentPage = 1;
   var totalPages = 1;
-  var totalComments = 0;
 
   // ---------------------------------------------------------------------------
   // Helpers
@@ -68,7 +67,6 @@
   }
 
   function updateCount(total) {
-    totalComments = total;
     if (!countEl) return;
     if (total === 0) countEl.textContent = '0 komentárov';
     else if (total === 1) countEl.textContent = '1 komentár';
@@ -113,7 +111,7 @@
 
   function renderComment(c, isReply) {
     var cls = 'cmt-item' + (isReply ? ' cmt-reply' : '');
-    var deleted = c.is_deleted_by_admin;
+    var deleted = c.is_deleted_by_admin || c.is_deleted;
 
     var html = '<div class="' + cls + '" data-comment-id="' + c.id + '">';
     html += renderAvatar(c.user);
@@ -131,7 +129,11 @@
     // Content
     if (deleted) {
       html +=
-        '<p class="cmt-content cmt-content--deleted">Tento komentár bol odstránený administrátorom.</p>';
+        '<p class="cmt-content cmt-content--deleted">' +
+        (c.is_deleted
+          ? 'Autor tento komentár zmazal.'
+          : 'Tento komentár bol odstránený administrátorom.') +
+        '</p>';
     } else {
       html += '<p class="cmt-content">' + escapeHtml(c.content) + '</p>';
     }
@@ -146,6 +148,8 @@
         (c.liked_by_me ? ' cmt-liked' : '') +
         '" data-like="' +
         c.id +
+        '" aria-label="Páči sa mi to" aria-pressed="' +
+        (c.liked_by_me ? 'true' : 'false') +
         '">';
       html +=
         '<svg width="14" height="14" viewBox="0 0 24 24" fill="' +

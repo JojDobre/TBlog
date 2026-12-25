@@ -25,6 +25,7 @@
         return;
       }
 
+      var captcha = form.querySelector('[name="cf-turnstile-response"]');
       btn.disabled = true;
       var origHtml = btn.innerHTML;
       btn.textContent = 'Odosiela sa...';
@@ -32,7 +33,11 @@
       fetch('/api/newsletter/subscribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email, source: 'website' }),
+        body: JSON.stringify({
+          email: email,
+          source: 'website',
+          'cf-turnstile-response': captcha ? captcha.value : undefined,
+        }),
       })
         .then(function (r) {
           return r.json();
@@ -43,12 +48,14 @@
             input.style.borderColor = '';
             btn.innerHTML =
               '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> ' +
-              (data.message || 'Prihlásený!');
+              (note ? 'Hotovo' : data.message || 'Hotovo');
             btn.style.background = 'oklch(0.45 0.15 155)';
-            if (note) note.textContent = data.message || 'Ďakujeme za prihlásenie!';
+            if (note) note.textContent = data.message || 'Ďakujeme!';
           } else {
             btn.innerHTML = origHtml;
             btn.disabled = false;
+            // Token je jednorazový, na ďalší pokus treba nový
+            if (captcha && window.turnstile) window.turnstile.reset(form.querySelector('.cf-turnstile'));
             if (note) {
               note.textContent = data.error || 'Nastala chyba.';
               note.style.color = 'oklch(0.7 0.2 25)';

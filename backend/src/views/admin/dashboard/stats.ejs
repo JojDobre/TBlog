@@ -124,8 +124,8 @@
             <%- include('cards/_card-wrapper', { cardId:'bestDay', cardTitle:'Najlepší deň', cardIcon:'bi-calendar', cardGroup:'Návštevnosť', cardSize:'S', cardBody:'./_best-day' }) %>
             <%# MOCK - include('cards/_card-wrapper', { cardId:'ctrHomepage', cardTitle:'CTR z homepage', cardIcon:'bi-cursor', cardGroup:'Návštevnosť', cardSize:'M', cardBody:'./_ctr-homepage' }) %>
             <%# MOCK - include('cards/_card-wrapper', { cardId:'scrollDepth', cardTitle:'Scroll depth', cardIcon:'bi-arrows-vertical', cardGroup:'Návštevnosť', cardSize:'M', cardBody:'./_scroll-depth' }) %>
-            <%# MOCK - include('cards/_card-wrapper', { cardId:'loadSpeed', cardTitle:'Rýchlosť načítania', cardIcon:'bi-speedometer2', cardGroup:'Návštevnosť', cardSize:'M', cardBody:'./_load-speed' }) %>
-            <%# MOCK - include('cards/_card-wrapper', { cardId:'cwv', cardTitle:'Core Web Vitals', cardIcon:'bi-speedometer', cardGroup:'Návštevnosť', cardSize:'M', cardBody:'./_cwv' }) %>
+            <%- include('cards/_card-wrapper', { cardId:'loadSpeed', cardTitle:'Rýchlosť načítania', cardIcon:'bi-speedometer2', cardGroup:'Návštevnosť', cardSize:'M', cardBody:'./_load-speed' }) %>
+            <%- include('cards/_card-wrapper', { cardId:'cwv', cardTitle:'Core Web Vitals', cardIcon:'bi-speedometer', cardGroup:'Návštevnosť', cardSize:'M', cardBody:'./_cwv' }) %>
             <%# MOCK - include('cards/_card-wrapper', { cardId:'errorRate', cardTitle:'Error rate', cardIcon:'bi-x-octagon', cardGroup:'Návštevnosť', cardSize:'S', cardBody:'./_error-rate' }) %>
             <%# MOCK - include('cards/_card-wrapper', { cardId:'pages404', cardTitle:'404 stránky', cardIcon:'bi-exclamation-triangle', cardGroup:'Návštevnosť', cardSize:'M', cardBody:'./_pages-404' }) %>
             <%# MOCK - include('cards/_card-wrapper', { cardId:'slowEndpoints', cardTitle:'Najpomalšie API', cardIcon:'bi-clock-history', cardGroup:'Návštevnosť', cardSize:'M', cardBody:'./_slow-endpoints' }) %>
@@ -136,7 +136,7 @@
             <%- include('cards/_card-wrapper', { cardId:'missingMeta', cardTitle:'Bez meta description', cardIcon:'bi-x-circle', cardGroup:'SEO', cardSize:'S', cardBody:'./_missing-meta' }) %>
             <%- include('cards/_card-wrapper', { cardId:'duplicateTitles', cardTitle:'Duplicitné titulky', cardIcon:'bi-files', cardGroup:'SEO', cardSize:'S', cardBody:'./_duplicate-titles' }) %>
             <%# MOCK - include('cards/_card-wrapper', { cardId:'brokenLinks', cardTitle:'Broken odkazy', cardIcon:'bi-link-45deg', cardGroup:'SEO', cardSize:'M', cardBody:'./_broken-links' }) %>
-            <%# MOCK - include('cards/_card-wrapper', { cardId:'topKeywords', cardTitle:'Top kľúčové slová', cardIcon:'bi-key', cardGroup:'SEO', cardSize:'M', cardBody:'./_top-keywords' }) %>
+            <%- include('cards/_card-wrapper', { cardId:'topKeywords', cardTitle:'Top kľúčové slová', cardIcon:'bi-key', cardGroup:'SEO', cardSize:'M', cardBody:'./_top-keywords' }) %>
             <%# MOCK - include('cards/_card-wrapper', { cardId:'indexation', cardTitle:'Indexácia stránok', cardIcon:'bi-check2-all', cardGroup:'SEO', cardSize:'M', cardBody:'./_indexation' }) %>
 
             <%# ===== MONETIZÁCIA ===== %>
@@ -153,10 +153,10 @@
             <%# MOCK - include('cards/_card-wrapper', { cardId:'newsletterClick', cardTitle:'Newsletter · click rate', cardIcon:'bi-envelope', cardGroup:'Sociálne siete', cardSize:'S', cardBody:'./_newsletter-click' }) %>
 
             <%# ===== BEZPEČNOSŤ ===== %>
-            <%# MOCK - include('cards/_card-wrapper', { cardId:'failedLogins', cardTitle:'Neúspešné prihlásenia', cardIcon:'bi-shield-lock', cardGroup:'Bezpečnosť', cardSize:'M', cardBody:'./_failed-logins' }) %>
+            <%- include('cards/_card-wrapper', { cardId:'failedLogins', cardTitle:'Neúspešné prihlásenia', cardIcon:'bi-shield-lock', cardGroup:'Bezpečnosť', cardSize:'M', cardBody:'./_failed-logins' }) %>
             <%- include('cards/_card-wrapper', { cardId:'activeSessions', cardTitle:'Aktívne sessions', cardIcon:'bi-people', cardGroup:'Bezpečnosť', cardSize:'S', cardBody:'./_active-sessions' }) %>
-            <%# MOCK - include('cards/_card-wrapper', { cardId:'twoFactor', cardTitle:'2FA status', cardIcon:'bi-shield-check', cardGroup:'Bezpečnosť', cardSize:'M', cardBody:'./_two-factor' }) %>
-            <%# MOCK - include('cards/_card-wrapper', { cardId:'backupStatus', cardTitle:'Backup status', cardIcon:'bi-hdd', cardGroup:'Bezpečnosť', cardSize:'M', cardBody:'./_backup-status' }) %>
+            <%- include('cards/_card-wrapper', { cardId:'twoFactor', cardTitle:'2FA status', cardIcon:'bi-shield-check', cardGroup:'Bezpečnosť', cardSize:'M', cardBody:'./_two-factor' }) %>
+            <%- include('cards/_card-wrapper', { cardId:'backupStatus', cardTitle:'Backup status', cardIcon:'bi-hdd', cardGroup:'Bezpečnosť', cardSize:'M', cardBody:'./_backup-status' }) %>
             <%- include('cards/_card-wrapper', { cardId:'serverHealth', cardTitle:'Stav servera', cardIcon:'bi-cpu', cardGroup:'Bezpečnosť', cardSize:'M', cardBody:'./_server-health' }) %>
             <%# MOCK - include('cards/_card-wrapper', { cardId:'sslExpiry', cardTitle:'SSL expiruje', cardIcon:'bi-lock', cardGroup:'Bezpečnosť', cardSize:'S', cardBody:'./_ssl-expiry' }) %>
             <%- include('cards/_card-wrapper', { cardId:'uploadStorage', cardTitle:'Upload storage', cardIcon:'bi-cloud-upload', cardGroup:'Bezpečnosť', cardSize:'M', cardBody:'./_upload-storage' }) %>
@@ -187,7 +187,7 @@
             <i class="bi bi-search"></i>
             <h3>Žiadne karty v tejto sekcii</h3>
             <p>Vyber inú kategóriu alebo zobraz všetky.</p>
-            <button class="bz-btn bz-btn-sm" onclick="document.querySelector('[data-filter=all]').click()">Zobraziť všetko</button>
+            <button class="bz-btn bz-btn-sm" data-show-all>Zobraziť všetko</button>
           </div>
         </div>
       </div>

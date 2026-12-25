@@ -20,6 +20,13 @@ const config = require('../../../config');
 const JSDELIVR = 'https://cdn.jsdelivr.net';
 const YOUTUBE = 'https://www.youtube.com';
 const YOUTUBE_NOCOOKIE = 'https://www.youtube-nocookie.com';
+const TURNSTILE = 'https://challenges.cloudflare.com';
+// iframy, do ktorých AdSense vykresľuje reklamy
+const ADSENSE_FRAMES = [
+  'https://googleads.g.doubleclick.net',
+  'https://tpc.googlesyndication.com',
+  'https://www.google.com',
+];
 
 module.exports = function buildSecurity() {
   return helmet({
@@ -36,6 +43,8 @@ module.exports = function buildSecurity() {
           'https://pagead2.googlesyndication.com',
           'https://fundingchoicesmessages.google.com',
           'https://www.gstatic.com',
+          'https://tpc.googlesyndication.com',
+          TURNSTILE,
         ],
         scriptSrcAttr: ["'none'"], // žiadne `onclick="..."`
         styleSrc: ["'self'", "'unsafe-inline'", JSDELIVR, 'https://fonts.googleapis.com'],
@@ -50,8 +59,10 @@ module.exports = function buildSecurity() {
           'https://pagead2.googlesyndication.com',
           'https://fundingchoicesmessages.google.com',
           'https://region1.google-analytics.com',
+          'https://googleads.g.doubleclick.net',
+          TURNSTILE,
         ],
-        frameSrc: ["'self'", YOUTUBE, YOUTUBE_NOCOOKIE],
+        frameSrc: ["'self'", YOUTUBE, YOUTUBE_NOCOOKIE, TURNSTILE, ...ADSENSE_FRAMES],
         mediaSrc: ["'self'"],
         objectSrc: ["'none'"],
         frameAncestors: ["'self'"],

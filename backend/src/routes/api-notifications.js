@@ -12,7 +12,6 @@
 const express = require('express');
 
 const db = require('../db');
-const { requireAuth } = require('../middleware/auth');
 const notifications = require('../utils/notifications');
 
 const router = express.Router();

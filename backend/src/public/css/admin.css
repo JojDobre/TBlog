@@ -408,9 +408,10 @@
 }
 
 .bz-picker-card {
-  border: 2px solid #e5e7eb;
+  border: 2px solid var(--bs-border-color);
   border-radius: 8px;
-  background: #fff;
+  background: var(--bs-body-bg);
+  color: var(--bs-body-color);
   padding: 0;
   cursor: pointer;
   text-align: left;
@@ -431,7 +432,7 @@
 }
 
 .bz-picker-thumb {
-  background: #f3f4f6;
+  background: var(--bs-tertiary-bg);
   aspect-ratio: 4 / 3;
   display: flex;
   align-items: center;
@@ -450,7 +451,7 @@
 
 .bz-picker-meta {
   padding: 0.4rem 0.55rem;
-  border-top: 1px solid #f3f4f6;
+  border-top: 1px solid var(--bs-tertiary-bg);
 }
 
 .bz-picker-name {
@@ -459,7 +460,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: #1f2937;
+  color: var(--bs-body-color);
 }
 
 .bz-picker-dim {
@@ -3382,4 +3383,23 @@
   padding: 6px 0;
   max-height: 200px;
   overflow-y: auto;
+}
+
+/* AI návrhy v editore článku */
+.bz-ai { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.bz-ai [data-ai-output] { flex-basis: 100%; }
+.bz-ai-row { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-top: 1px solid var(--art-border); }
+.bz-ai-row-body { flex: 1; min-width: 0; }
+.bz-ai-row-body p { margin: 2px 0 0; font-size: 13px; }
+
+/* Komentáre: dlhý text sa zalomí, aby ostalo miesto na článok a akcie */
+.bz-comments-table .bz-art-title-link {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.bz-comments-table {
+  min-width: 860px;
+}
+.bz-comments-table .bz-art-row-actions {
+  flex-wrap: nowrap;
 }
