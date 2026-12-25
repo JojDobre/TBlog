@@ -61,11 +61,12 @@
   // ---- Media preview ----
   function fetchMediaThumb(mediaId) {
     if (mediaCache[mediaId]) return Promise.resolve(mediaCache[mediaId]);
-    return fetch('/api/media/' + mediaId)
+    return fetch('/admin/articles/media-picker?ids=' + mediaId, { credentials: 'same-origin' })
       .then(function (r) {
         return r.ok ? r.json() : null;
       })
-      .then(function (d) {
+      .then(function (data) {
+        var d = data && data.items && data.items[0];
         if (d && d.thumbnail_path) {
           mediaCache[mediaId] = d;
           return d;

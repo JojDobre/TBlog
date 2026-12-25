@@ -119,6 +119,8 @@ async function countMediaUsages(db, mediaIds, { deep = false } = {}) {
       deep ? db('articles').pluck('content') : [],
     ]),
   ]);
+  const settings = await db('settings').where('key', 'like', '%media_id').pluck('value');
+  for (const id of settings) add(id, 1);
   for (const row of direct.flat()) add(row.id, Number(row.c));
   for (const raw of contents.flat()) {
     let data = raw;

@@ -29,6 +29,12 @@
           </div>
         <% } %>
 
+        <% if (typeof flash !== 'undefined' && flash && flash.err) { %>
+          <div class="bz-art-alert bz-art-alert-error" style="margin-bottom:16px">
+            <i class="bi bi-exclamation-triangle-fill"></i> <%= flash.err %>
+          </div>
+        <% } %>
+
         <div class="row g-4">
           <!-- Message content -->
           <div class="col-lg-8">

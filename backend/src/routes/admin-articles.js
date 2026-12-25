@@ -421,6 +421,7 @@ function articleColumns(value, cleanBlocks) {
     cover_media_id: value.cover_media_id,
     status: value.status,
     scheduled_at: value.scheduled_at,
+    deleted_at: null, // uložením sa článok vráti z koša
     is_featured: value.is_featured,
     allow_comments: value.allow_comments,
     content: JSON.stringify(cleanBlocks),
@@ -854,6 +855,9 @@ router.post('/:id/autosave', async (req, res) => {
 
     const existing = await db('articles').where('id', id).first();
     if (!existing) return res.status(404).json({ error: 'Článok nenájdený' });
+    if (existing.status === 'trash') {
+      return res.status(409).json({ error: 'Článok je v koši, najprv ho obnov.' });
+    }
 
     const { value, errors } = articles.validateArticleMeta(req.body, { isNew: false });
     const rawContent = articles.parseContentJson(req.body);

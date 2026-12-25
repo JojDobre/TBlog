@@ -162,7 +162,7 @@
                         <i class="bi bi-<%= b.status === 'active' ? 'pause' : 'play' %>"></i>
                       </button>
                     </form>
-                    <form method="POST" action="/admin/banners/<%= b.id %>/delete" class="d-inline" data-confirm="Naozaj zmazať banner „<%= b.name %>" ?">
+                    <form method="POST" action="/admin/banners/<%= b.id %>/delete" class="d-inline" data-confirm="Naozaj zmazať banner „<%= b.name %>“?">
                       <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                       <button class="bz-art-btn bz-art-btn-sm bz-art-btn-danger" title="Zmazať">
                         <i class="bi bi-trash"></i>

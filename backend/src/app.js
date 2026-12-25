@@ -45,6 +45,7 @@ const notFoundHandler = require('./middleware/not-found');
 const errorHandler = require('./middleware/error-handler');
 const routes = require('./routes');
 const siteSettings = require('./utils/settings');
+const pageMenu = require('./utils/page-menu');
 const turnstile = require('./utils/turnstile');
 const { buildTheme } = require('./utils/theme');
 
@@ -141,6 +142,8 @@ function createApp() {
   app.use(csrfProtection);
 
   // 13. Ostatné locals — appName, currentPath, isDev, headerPages, siteSettings
+  // Po úprave stránky v administrácii sa menu načíta znova
+  let _headerPagesVersion = -1;
   let _headerPagesCache = null;
   let _footerPagesCache = null;
   let _headerPagesCacheAt = 0;
@@ -168,16 +171,23 @@ function createApp() {
 
     try {
       const now = Date.now();
-      if (!_headerPagesCache || now - _headerPagesCacheAt > HEADER_CACHE_TTL) {
+      if (
+        !_headerPagesCache ||
+        _headerPagesVersion !== pageMenu.version() ||
+        now - _headerPagesCacheAt > HEADER_CACHE_TTL
+      ) {
+        _headerPagesVersion = pageMenu.version();
         _headerPagesCache = await db('pages')
           .where('status', 'published')
           .where('show_in_header', true)
           .select('title', 'slug')
+          .orderBy('display_order')
           .orderBy('title');
         _footerPagesCache = await db('pages')
           .where('status', 'published')
           .where('show_in_footer', true)
           .select('title', 'slug')
+          .orderBy('display_order')
           .orderBy('title');
         _headerPagesCacheAt = now;
       }

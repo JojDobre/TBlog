@@ -51,6 +51,26 @@ function formatCriterionValue(criterion, value) {
   return n.toLocaleString('sk-SK', { maximumFractionDigits: 2 });
 }
 
+/** Číslo z formulára; berie aj desatinnú čiarku. Prázdne alebo neplatné → null. */
+function parseNumber(raw) {
+  const text = String(raw ?? '')
+    .trim()
+    .replace(',', '.');
+  const n = text === '' ? NaN : Number(text);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Zoradí položky ručne alebo podľa skóre; položky bez skóre sú vždy na konci. */
+function sortRankingItems(items, ranking, key = 'score') {
+  const position = (i) => i.manual_position ?? Number.MAX_SAFE_INTEGER;
+  const dir = ranking.sort_direction === 'asc' ? 1 : -1;
+  return items.sort((a, b) => {
+    if (ranking.admin_override) return position(a) - position(b);
+    if (a[key] === null || b[key] === null) return (a[key] === null) - (b[key] === null);
+    return (a[key] - b[key]) * dir;
+  });
+}
+
 /** Celkové hodnotenie z bloku „rating“ v obsahu recenzie. */
 function ratingFromContent(content) {
   try {
@@ -107,6 +127,8 @@ async function loadReviewScores(articleIds) {
 }
 
 module.exports = {
+  parseNumber,
+  sortRankingItems,
   computeItemScore,
   formatCriterionValue,
   ratingFromContent,

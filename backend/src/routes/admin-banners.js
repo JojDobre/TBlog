@@ -18,6 +18,7 @@ const db = require('../db');
 const log = require('../logger');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { generateToken } = require('../middleware/csrf');
+const { parseLocalDatetime } = require('../utils/articles');
 const bannerStatsUtil = require('../utils/banner-stats');
 
 const router = express.Router();
@@ -303,8 +304,12 @@ function parseBannerInput(body) {
   const type = ['image', 'template', 'custom'].includes(body.type) ? body.type : 'image';
   const status = body.status === 'paused' ? 'paused' : 'active';
 
-  const starts_at = body.starts_at || null;
-  const ends_at = body.ends_at || null;
+  // Čas z formulára je v časovom pásme redakcie, databáza ho drží v UTC
+  const starts_at = parseLocalDatetime(body.starts_at) || null;
+  const ends_at = parseLocalDatetime(body.ends_at) || null;
+  if (starts_at && ends_at && ends_at <= starts_at) {
+    errors.ends_at = 'Koniec musí byť neskôr ako začiatok.';
+  }
 
   // Type-specific
   let image_media_id = null;
@@ -347,7 +352,7 @@ function parseBannerInput(body) {
   // Placements
   let positionIds = body.position_ids || [];
   if (typeof positionIds === 'string') positionIds = [positionIds];
-  positionIds = positionIds.map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  positionIds = [...new Set(positionIds.map(Number))].filter((n) => Number.isInteger(n) && n > 0);
 
   return {
     data: {
@@ -364,7 +369,7 @@ function parseBannerInput(body) {
       custom_code,
     },
     positionIds,
-    errors: Object.keys(errors).length > 0 ? errors : null,
+    errors,
   };
 }
 
@@ -495,8 +500,11 @@ router.post('/create', async (req, res, next) => {
   try {
     const { data, positionIds, errors } = parseBannerInput(req.body);
     const positions = await loadPositions();
+    if (data.image_media_id && !(await db('media').where('id', data.image_media_id).first())) {
+      errors.image_media_id = 'Obrázok s týmto ID neexistuje.';
+    }
 
-    if (errors) {
+    if (Object.keys(errors).length > 0) {
       return res.status(400).render('admin/banners/edit', {
         title: 'Nový banner',
         currentPath: '/admin/banners',
@@ -575,8 +583,11 @@ router.post('/:id/edit', async (req, res, next) => {
 
     const { data, positionIds, errors } = parseBannerInput(req.body);
     const positions = await loadPositions();
+    if (data.image_media_id && !(await db('media').where('id', data.image_media_id).first())) {
+      errors.image_media_id = 'Obrázok s týmto ID neexistuje.';
+    }
 
-    if (errors) {
+    if (Object.keys(errors).length > 0) {
       return res.status(400).render('admin/banners/edit', {
         title: 'Upraviť banner',
         currentPath: '/admin/banners',

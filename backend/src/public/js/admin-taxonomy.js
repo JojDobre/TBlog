@@ -4,8 +4,7 @@
  * Phase 4.1
  *
  * Funkcionalita:
- *   1. Confirm pri delete formulároch (forma má data-confirm="text")
- *   2. Color picker pre tag formulár — synchronizuje 3 prvky (color input,
+ *   Color picker pre tag formulár — synchronizuje 3 prvky (color input,
  *      text input, preview pill) + paletové buttons + náhodný button
  *
  * CSP-friendly: žiadne inline handlery, len addEventListener.
@@ -15,26 +14,14 @@
   'use strict';
 
   // -------------------------------------------------------------------------
-  // 1. Delete confirms — formuláre s `data-confirm="..."`
-  // -------------------------------------------------------------------------
-  document.querySelectorAll('form[data-confirm]').forEach(function (form) {
-    form.addEventListener('submit', function (e) {
-      var msg = form.getAttribute('data-confirm') || 'Naozaj?';
-      if (!window.confirm(msg)) {
-        e.preventDefault();
-      }
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // 2. Color picker pre tag formulár
+  // Color picker pre tag formulár
   // -------------------------------------------------------------------------
   var form = document.querySelector('[data-tag-form]');
   if (!form) return;
 
-  var colorInput = form.querySelector('[data-color-input]');     // <input type="color">
-  var colorText = form.querySelector('[data-color-text]');        // <input type="text">
-  var preview = form.querySelector('[data-color-preview]');       // span s --bz-tag-color
+  var colorInput = form.querySelector('[data-color-input]'); // <input type="color">
+  var colorText = form.querySelector('[data-color-text]'); // <input type="text">
+  var preview = form.querySelector('[data-color-preview]'); // span s --bz-tag-color
   var nameInput = form.querySelector('[data-color-name-source]'); // <input name="name">
   var clearBtn = form.querySelector('[data-color-clear]');
   var chips = form.querySelectorAll('[data-color-chip]');

@@ -18,7 +18,11 @@ const seo = require('../utils/seo');
 const siteSettings = require('../utils/settings');
 const { redirectOldSlug } = require('../utils/slug-redirects');
 const { loadOffers, formatPrice } = require('../integrations/affiliate-feeds');
-const { computeItemScore, formatCriterionValue } = require('../utils/ranking-score');
+const {
+  computeItemScore,
+  formatCriterionValue,
+  sortRankingItems,
+} = require('../utils/ranking-score');
 
 const router = express.Router();
 
@@ -35,6 +39,17 @@ async function loadRankingItems(rankingId, ranking) {
     .leftJoin('articles', 'ranking_items.article_id', 'articles.id')
     .leftJoin('media', 'articles.cover_media_id', 'media.id')
     .where('ranking_items.ranking_id', rankingId)
+    .where(function () {
+      // Koncept, kôš ani článok starší než limit rebríčka do poradia nepatria
+      this.whereNull('ranking_items.article_id').orWhere(function () {
+        this.where('articles.status', 'published');
+        if (ranking.max_age_months) {
+          this.whereRaw('articles.published_at >= NOW() - INTERVAL ? MONTH', [
+            ranking.max_age_months,
+          ]);
+        }
+      });
+    })
     .leftJoin('media as item_media', 'ranking_items.cover_media_id', 'item_media.id')
     .select(
       'ranking_items.*',
@@ -146,13 +161,7 @@ async function loadRankingItems(rankingId, ranking) {
       });
   });
 
-  // Zoraď
-  if (ranking.admin_override) {
-    items.sort((a, b) => (a.manual_position || 999) - (b.manual_position || 999));
-  } else {
-    const dir = ranking.sort_direction === 'asc' ? -1 : 1;
-    items.sort((a, b) => ((b.score || 0) - (a.score || 0)) * dir);
-  }
+  sortRankingItems(items, ranking);
 
   items.forEach((item, idx) => {
     item.rank = idx + 1;

@@ -16,6 +16,35 @@ const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 // Slug
 // ---------------------------------------------------------------------------
 
+// Adresy, ktoré obsluhuje aplikácia; stránka s takým slugom by sa nikdy nezobrazila
+const RESERVED_SLUGS = [
+  'admin',
+  'api',
+  'clanok',
+  'dev',
+  'forgot',
+  'health',
+  'hladaj',
+  'kategorie',
+  'login',
+  'logout',
+  'newsletter',
+  'profil',
+  'rebricky',
+  'register',
+  'registracia',
+  'reset-hesla',
+  'rss',
+  'rubrika',
+  'rubriky',
+  'spravy',
+  'tag',
+  'tagy',
+  'u',
+  'ulozene',
+  'uploads',
+];
+
 function slugifyPage(name) {
   return taxonomy.slugifyName(name, { maxLen: 120 });
 }
@@ -43,6 +72,11 @@ function validatePageMeta(input, { isNew = true } = {}) {
   if (slugRaw) {
     if (!SLUG_RE.test(slugRaw)) errors.slug = 'Slug môže obsahovať len a-z, 0-9 a pomlčky.';
     else if (slugRaw.length > 120) errors.slug = 'Slug môže mať max 120 znakov.';
+  } else if (title && !slugifyPage(title)) {
+    errors.slug = 'Z názvu sa nedá vytvoriť slug, zadaj ho ručne.';
+  }
+  if (RESERVED_SLUGS.includes(slugRaw || slugifyPage(title))) {
+    errors.slug = 'Túto adresu už používa web, zvoľ inú.';
   }
   value.slug = slugRaw;
 

@@ -717,13 +717,20 @@
         },
       });
 
+      // Cez convert(), nie innerHTML: priamo vložené <ul> by Quill zahodil. Tiché
+      // načítanie zároveň neprepíše text, ktorý redaktor nezmenil.
+      function loadHtml(html) {
+        quill.setContents(quill.clipboard.convert({ html: html }), 'silent');
+        quill.history.clear();
+      }
+
       // Load existing content
       var ci = currentIndex(node);
       if (ci !== -1 && blocks[ci]) {
         var text = blocks[ci].text || '';
         if (text) {
           if (blocks[ci].format === 'html') {
-            quill.root.innerHTML = text;
+            loadHtml(text);
           } else {
             // Convert old markdown to HTML
             var html = text
@@ -735,7 +742,7 @@
               .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '<a href="$2" target="_blank">$1</a>')
               .replace(/\n\n+/g, '</p><p>')
               .replace(/\n/g, '<br>');
-            quill.root.innerHTML = '<p>' + html + '</p>';
+            loadHtml('<p>' + html + '</p>');
           }
         }
       }

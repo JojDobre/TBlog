@@ -220,7 +220,9 @@ router.post('/settings', requireRole('admin'), async (req, res, next) => {
   try {
     const accent = String(req.body.s_accent_color || '').trim();
     if (accent && !safeColor(accent)) {
-      return res.redirect('/admin/settings?err=' + encodeURIComponent('Accent farba nie je platná.'));
+      return res.redirect(
+        '/admin/settings?err=' + encodeURIComponent('Accent farba nie je platná.')
+      );
     }
     const rows = await db('settings').select('key', 'value_type');
     for (const r of rows) {
@@ -228,6 +230,8 @@ router.post('/settings', requireRole('admin'), async (req, res, next) => {
       // Vypnutý prepínač prehliadač vôbec nepošle
       if (raw === undefined && r.value_type !== 'bool') continue;
       let val = String(raw ?? '').trim();
+      if (r.value_type === 'int') val = String(Math.max(0, parseInt(val, 10) || 0) || '');
+      if (r.key === 'theme_default' && !['light', 'dark', 'auto'].includes(val)) val = 'dark';
       if (r.value_type === 'bool') val = raw === '1' || raw === 'on' ? '1' : '0';
       await db('settings')
         .where('key', r.key)
@@ -263,24 +267,36 @@ router.get('/navigation', requireRole('admin'), async (req, res, next) => {
   }
 });
 
-/** Zoznam odkazov uložíme len ako platné JSON pole — číta ho hlavička každej stránky. */
-function jsonArray(raw) {
+/** Pole objektov z JSON; menu číta hlavička každej stránky, preto nič iné nepustíme. */
+function parseList(raw) {
   try {
     const value = JSON.parse(raw || '[]');
-    return Array.isArray(value) ? JSON.stringify(value) : '[]';
+    return Array.isArray(value) ? value.filter((v) => v && typeof v === 'object') : [];
   } catch {
-    return '[]';
+    return [];
   }
+}
+
+/** Odkazy s názvom a cestou na webe, kotvou alebo adresou http(s), mailto či tel. */
+function cleanLinks(links) {
+  return (Array.isArray(links) ? links : [])
+    .filter((l) => l && typeof l === 'object')
+    .map((l) => ({ href: String(l.href || '').trim(), label: String(l.label || '').trim() }))
+    .filter((l) => l.label && /^(\/|#|https?:\/\/|mailto:|tel:)/i.test(l.href));
 }
 
 router.post('/navigation', requireRole('admin'), async (req, res, next) => {
   try {
+    const sections = parseList(req.body.footer_sections).map((s) => ({
+      title: String(s.title || '').trim(),
+      links: cleanLinks(s.links),
+    }));
     await db('settings')
       .where('key', 'nav_links')
-      .update({ value: jsonArray(req.body.nav_links) });
+      .update({ value: JSON.stringify(cleanLinks(parseList(req.body.nav_links))) });
     await db('settings')
       .where('key', 'footer_sections')
-      .update({ value: jsonArray(req.body.footer_sections) });
+      .update({ value: JSON.stringify(sections) });
     await db('settings')
       .where('key', 'footer_tagline')
       .update({ value: req.body.footer_tagline || '' });

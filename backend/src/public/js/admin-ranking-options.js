@@ -170,7 +170,8 @@
         .then(function (r) {
           return r.json();
         })
-        .then(function () {
+        .then(function (data) {
+          if (data.error) return alert(data.error);
           optLabel.value = '';
           optIcon.value = '';
           optDesc.value = '';
@@ -227,14 +228,14 @@
           return s.option_id;
         })
       );
-      renderItemOptions(allOpts, selected);
+      renderItemOptions(allOpts, selected, itemOptList);
     });
 
     bootstrap.Modal.getOrCreateInstance(itemOptModal).show();
   });
 
-  function renderItemOptions(options, selected) {
-    itemOptList.innerHTML = '';
+  function renderItemOptions(options, selected, container) {
+    container.innerHTML = '';
     var topLevel = options.filter(function (o) {
       return !o.parent_id;
     });
@@ -279,7 +280,7 @@
         div.appendChild(subWrap);
       }
 
-      itemOptList.appendChild(div);
+      container.appendChild(div);
     });
   }
 
@@ -326,6 +327,7 @@
   function loadInlineOptions(itemId) {
     var wraps = document.querySelectorAll('.rgroup-item-checkboxes');
     wraps.forEach(function (wrap) {
+      delete wrap.dataset.loaded;
       var critId = wrap.getAttribute('data-group-crit');
       Promise.all([
         fetch('/admin/rankings/' + rankingId + '/criteria/' + critId + '/options', {
@@ -347,35 +349,13 @@
             return s.option_id;
           })
         );
-        var topLevel = allOpts.filter(function (o) {
-          return !o.parent_id;
-        });
-        wrap.innerHTML = '';
-        if (!topLevel.length) {
+        if (allOpts.length) {
+          renderItemOptions(allOpts, selected, wrap);
+        } else {
           wrap.innerHTML =
             '<span style="font-size:11px;color:var(--art-text-subtle)">Žiadne možnosti. Pridaj ich cez <i class="bi bi-list-check"></i>.</span>';
-          return;
         }
-        topLevel.forEach(function (opt) {
-          var lbl = document.createElement('label');
-          lbl.style.cssText =
-            'display:flex;align-items:center;gap:6px;padding:3px 0;font-size:13px;cursor:pointer';
-          lbl.innerHTML =
-            '<input type="checkbox" class="form-check-input" value="' +
-            opt.id +
-            '" data-inline-opt="' +
-            critId +
-            '"' +
-            (selected.has(opt.id) ? ' checked' : '') +
-            '>' +
-            (opt.icon_url
-              ? '<img src="' + opt.icon_url + '" style="width:18px;height:18px;object-fit:contain">'
-              : '') +
-            '<span>' +
-            esc(opt.label) +
-            '</span>';
-          wrap.appendChild(lbl);
-        });
+        wrap.dataset.loaded = itemId;
       });
     });
   }
@@ -391,24 +371,14 @@
     });
   });
 
-  // Hook into add item — load options when modal opens
-  var addItemBtn =
-    document.getElementById('add-item-btn') ||
-    document.querySelector('[data-bs-target="#addItemModal"]');
-  if (addItemBtn) {
-    addItemBtn.addEventListener('click', function () {
-      setTimeout(function () {
-        loadInlineOptions(null);
-      }, 100);
-    });
-  }
-
   // Uloženie možností pri úprave položky; volá admin-ranking-edit.js skôr,
   // než po uložení obnoví stránku
   window.bzSaveItemOptions = function (itemId) {
     var wraps = document.querySelectorAll('#editItemModal .rgroup-item-checkboxes');
     return Promise.all(
       Array.prototype.map.call(wraps, function (wrap) {
+        // Nenačítané možnosti sa neukladajú, inak by sa vymazali
+        if (wrap.dataset.loaded !== String(itemId)) return null;
         return saveItemOptions(wrap, itemId, wrap.getAttribute('data-group-crit'));
       })
     );

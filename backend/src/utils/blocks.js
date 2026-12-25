@@ -23,7 +23,7 @@ const { safeExternalUrl } = require('./url');
 const DOMPurify = createDOMPurify(new JSDOM('').window);
 
 // Externé odkazy automaticky dostanú target="_blank" + rel="noopener".
-// Quill: ponechaj len bezpečné style (color/background-color) a ql-align triedy.
+// Quill: ponechaj len bezpečné style (color/background-color) a ql-align/ql-indent triedy.
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   if (node.hasAttribute && node.hasAttribute('style')) {
     const style = node.getAttribute('style');
@@ -35,9 +35,9 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
     else node.removeAttribute('style');
   }
   if (node.hasAttribute && node.hasAttribute('class')) {
-    const keep = (node.getAttribute('class').match(/ql-align-(center|right|justify)/g) || []).join(
-      ' '
-    );
+    const keep = (
+      node.getAttribute('class').match(/ql-align-(center|right|justify)|ql-indent-[1-8]/g) || []
+    ).join(' ');
     if (keep) node.setAttribute('class', keep);
     else node.removeAttribute('class');
   }

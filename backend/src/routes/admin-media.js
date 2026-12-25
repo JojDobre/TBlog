@@ -49,10 +49,13 @@ router.get('/', async (req, res, next) => {
 
     let baseQuery = db('media');
     if (q) {
-      baseQuery = baseQuery.whereRaw(
-        'MATCH(original_filename, alt_text, caption) AGAINST(? IN BOOLEAN MODE)',
-        [q + '*']
-      );
+      // LIKE namiesto fulltextu: ten padal na znakoch + - " ( ) v názvoch súborov
+      const pattern = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+      baseQuery = baseQuery.where((qb) => {
+        for (const column of ['original_filename', 'alt_text', 'caption']) {
+          qb.orWhere(`media.${column}`, 'like', pattern);
+        }
+      });
     }
 
     const [{ total }, items] = await Promise.all([
@@ -105,7 +108,9 @@ router.post(
     upload.array('files', MAX_FILES_PER_UPLOAD)(req, res, (err) => {
       if (err) {
         log.warn('media upload multer error', { code: err.code, msg: err.message });
-        return res.redirect('/admin/media?err=' + encodeURIComponent(media.uploadErrorMessage(err)));
+        return res.redirect(
+          '/admin/media?err=' + encodeURIComponent(media.uploadErrorMessage(err))
+        );
       }
       next();
     });
