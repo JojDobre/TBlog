@@ -105,6 +105,54 @@ test('používatelia: autora článkov nezmaže, neexistujúci účet nespadne',
   }
 });
 
+test('admin vytvorí účet, redaktor nie', async () => {
+  const form = { nickname: 'novy_editor', email: 'novy@example.com', role: 'editor', password: '' };
+  const create = (fields) => admin.post('/admin/users', { form: { ...form, ...fields } });
+  const find = (nickname) => db('users').where({ nickname }).first();
+
+  assert.equal((await editor.get('/admin/users/new')).status, 403);
+  assert.equal((await editor.post('/admin/users', { form })).status, 403);
+  assert.equal((await admin.get('/admin/users/new')).status, 200);
+
+  for (const [bad, message] of [
+    [{ nickname: 'a b' }, /len písmená/],
+    [{ nickname: 'Citatel' }, /obsadený/],
+    [{ email: 'zle' }, /Neplatný email/],
+    [{ email: 'citatel@example.com' }, /registrovaný/],
+    [{ role: 'boss' }, /Vyber rolu/],
+    [{ password: 'kratke' }, /aspoň 12/],
+  ]) {
+    const res = await create(bad);
+    assert.equal(res.status, 400);
+    assert.match(res.text, message);
+  }
+  assert.equal(await find('novy_editor'), undefined);
+
+  // Vygenerované heslo sa ukáže raz a funguje
+  const created = await create();
+  assert.equal(created.headers.get('cache-control'), 'no-store');
+  const password = created.text.match(/<code[^>]*>([^<]+)<\/code>/)[1];
+  assert.equal((await find('novy_editor')).role, 'editor');
+  const client = new Client();
+  assert.equal((await client.login('novy_editor', password)).status, 302);
+  assert.equal((await client.get('/admin/articles')).status, 200);
+  assert.doesNotMatch(
+    (await admin.get(`/admin/users/${(await find('novy_editor')).id}`)).text,
+    /Nové heslo \(/
+  );
+
+  // Vlastné heslo sa nikde nevypíše
+  const manual = await create({
+    nickname: 'novy_citatel',
+    email: 'novy2@example.com',
+    role: 'reader',
+    password: 'Moje heslo 123',
+  });
+  assert.equal(manual.status, 302);
+  assert.doesNotMatch(manual.location, /heslo/i);
+  assert.equal((await new Client().login('novy_citatel', 'Moje heslo 123')).status, 302);
+});
+
 test('odpoveď na kontakt nevloží text pod menom používateľa', async () => {
   const [id] = await db('contact_messages').insert({
     name: 'Podvodník',

@@ -2,6 +2,8 @@
  * Admin users routes  (mounted at /admin/users)
  *
  * GET  /                    — zoznam s filtrami (role, status, search)
+ * GET  /new                 — formulár nového účtu
+ * POST /                    — vytvorenie účtu
  * GET  /:id                 — detail používateľa
  * POST /:id/role            — zmena role
  * POST /:id/ban             — zabanovanie
@@ -15,8 +17,10 @@
 
 const express = require('express');
 const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
 
 const db = require('../db');
+const config = require('../../../config');
 const log = require('../logger');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { generateToken } = require('../middleware/csrf');
@@ -48,6 +52,8 @@ function parseId(val) {
 function generateRandomPassword(length = 16) {
   return crypto.randomBytes(length).toString('base64url').slice(0, length);
 }
+
+const ROLES = ['reader', 'editor', 'admin'];
 
 // Tab definície
 const TABS = [
@@ -165,6 +171,87 @@ router.get('/', async (req, res, next) => {
 });
 
 // ---------------------------------------------------------------------------
+// CREATE
+// ---------------------------------------------------------------------------
+
+function renderNew(req, res, { values = {}, errors = {}, status = 200 } = {}) {
+  res.status(status).render('admin/users/new', {
+    title: 'Nový používateľ',
+    currentPath: '/admin/users',
+    pageTitle: 'Nový používateľ',
+    values: { nickname: '', email: '', role: 'reader', ...values },
+    errors,
+    nicknameMin: auth.NICKNAME_MIN,
+    nicknameMax: auth.NICKNAME_MAX,
+    minPasswordLength: auth.MIN_PASSWORD_LENGTH,
+    maxPasswordLength: auth.MAX_PASSWORD_LENGTH,
+    csrfToken: generateToken(req, res),
+  });
+}
+
+router.get('/new', (req, res) => renderNew(req, res));
+
+router.post('/', async (req, res, next) => {
+  try {
+    const text = (v) => (typeof v === 'string' ? v.trim() : '');
+    const values = {
+      nickname: text(req.body.nickname),
+      email: text(req.body.email),
+      role: text(req.body.role),
+    };
+    // Prázdne heslo = vygeneruje sa. Heslo sa neorezáva, medzera je platný znak.
+    const generate = !req.body.password;
+    const password = generate ? generateRandomPassword() : req.body.password;
+
+    const errors = {};
+    const check = (field, message) => {
+      if (message && !errors[field]) errors[field] = message;
+    };
+    check('nickname', auth.validateNickname(values.nickname));
+    check('email', auth.validateEmail(values.email));
+    check('password', auth.validatePassword(password));
+    if (!ROLES.includes(values.role)) check('role', 'Vyber rolu.');
+
+    const checkTaken = async () => {
+      const [nick, email] = await Promise.all([
+        db('users').where('nickname', values.nickname).first('id'),
+        db('users').where('email', values.email).first('id'),
+      ]);
+      if (nick) check('nickname', 'Tento nickname je už obsadený.');
+      if (email) check('email', 'Tento email je už registrovaný.');
+    };
+    await checkTaken();
+    if (Object.keys(errors).length) return renderNew(req, res, { values, errors, status: 400 });
+
+    let id;
+    try {
+      // gdpr_accepted_at ostáva prázdne — súhlas nemôže dať admin za používateľa
+      [id] = await db('users').insert({
+        ...values,
+        password_hash: await bcrypt.hash(password, config.security.bcryptCost),
+      });
+    } catch (err) {
+      if (err.code !== 'ER_DUP_ENTRY') throw err;
+      await checkTaken(); // medzitým sa zaregistroval niekto iný
+      return renderNew(req, res, { values, errors, status: 400 });
+    }
+    log.info('admin user created', { userId: id, role: values.role, adminId: req.user.id });
+
+    if (generate) {
+      // Heslo ide len do tela odpovede — nikdy nie do adresy (história, logy)
+      res.setHeader('Cache-Control', 'no-store');
+      return await renderDetail(req, res, id, {
+        flash: { success: 'Účet bol vytvorený.', err: null },
+        generatedPassword: password,
+      });
+    }
+    return res.redirect(`/admin/users/${id}?success=${encodeURIComponent('Účet bol vytvorený.')}`);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// ---------------------------------------------------------------------------
 // DETAIL
 // ---------------------------------------------------------------------------
 
@@ -251,9 +338,8 @@ router.post('/:id/role', async (req, res, next) => {
     const id = parseId(req.params.id);
     if (!id) return res.redirect('/admin/users?err=Neplatné ID');
 
-    const validRoles = ['admin', 'editor', 'reader'];
     const newRole = req.body.role;
-    if (!validRoles.includes(newRole)) {
+    if (!ROLES.includes(newRole)) {
       return res.redirect(`/admin/users/${id}?err=Neplatná rola`);
     }
 

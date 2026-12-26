@@ -99,6 +99,33 @@ async function verifySecurityAnswer(userId, answer) {
 }
 
 // ---------------------------------------------------------------------------
+// Údaje účtu — registrácia aj vytvorenie v administrácii
+// ---------------------------------------------------------------------------
+
+const NICKNAME_MIN = 3;
+const NICKNAME_MAX = 64;
+const NICKNAME_RE = /^[a-zA-Z0-9_-]+$/;
+
+/** Vráti null ak je nickname OK, inak text chyby. */
+function validateNickname(s) {
+  if (typeof s !== 'string') return 'Nickname je povinný.';
+  const t = s.trim();
+  if (t.length < NICKNAME_MIN || t.length > NICKNAME_MAX) {
+    return `Nickname musí mať ${NICKNAME_MIN}–${NICKNAME_MAX} znakov.`;
+  }
+  if (!NICKNAME_RE.test(t)) return 'Nickname môže obsahovať len písmená, čísla, _ a -';
+  return null;
+}
+
+/** Vráti null ak je email OK, inak text chyby. */
+function validateEmail(s) {
+  if (typeof s !== 'string' || !s) return 'Email je povinný.';
+  if (s.length > 255) return 'Email je príliš dlhý.';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) return 'Neplatný email.';
+  return null;
+}
+
+// ---------------------------------------------------------------------------
 // Password change
 // ---------------------------------------------------------------------------
 
@@ -214,6 +241,8 @@ module.exports = {
   verifyCredentials,
   getSecurityQuestion,
   verifySecurityAnswer,
+  validateNickname,
+  validateEmail,
   validatePassword,
   changePassword,
   destroyUserSessions,
@@ -221,6 +250,8 @@ module.exports = {
   findUserByResetToken,
   isResetLocked,
   recordLoginAttempt,
+  NICKNAME_MIN,
+  NICKNAME_MAX,
   MIN_PASSWORD_LENGTH,
   MAX_PASSWORD_LENGTH,
 };

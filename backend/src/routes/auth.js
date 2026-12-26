@@ -28,32 +28,9 @@ const { loginLimiter, formLimiter } = require('../middleware/rate-limits');
 
 const router = express.Router();
 
-const NICKNAME_MIN = 3;
-const NICKNAME_MAX = 64;
-const NICKNAME_RE = /^[a-zA-Z0-9_-]+$/;
-
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function validateNickname(s) {
-  if (typeof s !== 'string') return 'Nickname je povinný.';
-  const t = s.trim();
-  if (t.length < NICKNAME_MIN || t.length > NICKNAME_MAX) {
-    return `Nickname musí mať ${NICKNAME_MIN}–${NICKNAME_MAX} znakov.`;
-  }
-  if (!NICKNAME_RE.test(t)) {
-    return 'Nickname môže obsahovať len písmená, čísla, _ a -';
-  }
-  return null;
-}
-
-function validateEmail(s) {
-  if (typeof s !== 'string' || !s) return 'Email je povinný.';
-  if (s.length > 255) return 'Email je príliš dlhý.';
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) return 'Neplatný email.';
-  return null;
-}
 
 async function loadActiveQuestions() {
   return db('security_questions')
@@ -89,7 +66,7 @@ router.post('/register', loginLimiter, async (req, res, next) => {
     } = req.body;
 
     const values = {
-      nickname: String(nickname).slice(0, NICKNAME_MAX),
+      nickname: String(nickname).slice(0, auth.NICKNAME_MAX),
       email: String(email).slice(0, 255),
       custom_question: String(custom_question).slice(0, 255),
     };
@@ -103,10 +80,10 @@ router.post('/register', loginLimiter, async (req, res, next) => {
     if (!(await turnstile.verify(req))) return renderError(turnstile.ERROR_MESSAGE);
 
     // 1. Validácia
-    let err = validateNickname(nickname);
+    let err = auth.validateNickname(nickname);
     if (err) return renderError(err);
 
-    err = validateEmail(email);
+    err = auth.validateEmail(email);
     if (err) return renderError(err);
 
     err = auth.validatePassword(password);
@@ -212,7 +189,7 @@ router.post('/login', loginLimiter, async (req, res, next) => {
         : 'Nesprávny nickname alebo heslo.';
       return res.status(401).render('auth/login', {
         title: 'Prihlásenie', error, info: null,
-        nickname: typeof nickname === 'string' ? nickname.slice(0, NICKNAME_MAX) : '',
+        nickname: typeof nickname === 'string' ? nickname.slice(0, auth.NICKNAME_MAX) : '',
         nextUrl: typeof nextUrl === 'string' ? nextUrl : '',
       });
     }
