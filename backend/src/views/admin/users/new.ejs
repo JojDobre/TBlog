@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="sk" data-bs-theme="dark">
+<head>
+  <%- include('../partials/head', { title: title }) %>
+</head>
+<body class="bz-admin-body bz-art-page">
+  <%- include('../partials/sidebar', { currentPath: currentPath }) %>
+
+  <div class="bz-main">
+    <%- include('../partials/topbar', { pageTitle: pageTitle }) %>
+
+    <main class="bz-content">
+      <div class="bz-art-wrap" style="max-width:860px">
+
+        <div class="bz-art-breadcrumb" style="margin-bottom:20px">
+          <a href="/admin/dashboard">Dashboard</a>
+          <span class="bz-art-breadcrumb-sep">›</span>
+          <a href="/admin/users">Používatelia</a>
+          <span class="bz-art-breadcrumb-sep">›</span>
+          <span class="bz-art-breadcrumb-current">Nový</span>
+        </div>
+
+        <div class="bz-art-content-card">
+          <div class="bz-art-content-head">
+            <span class="bz-art-content-title"><%= pageTitle %></span>
+          </div>
+          <div class="bz-art-content-body">
+
+            <% if (Object.keys(errors).length > 0) { %>
+              <div class="bz-art-alert bz-art-alert-error" role="alert" style="margin-bottom:16px">
+                <i class="bi bi-exclamation-triangle-fill"></i> Skontroluj chyby vo formulári nižšie.
+              </div>
+            <% } %>
+
+            <form method="POST" action="/admin/users" autocomplete="off">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+
+              <div style="margin-bottom:14px">
+                <label for="nickname" class="bz-art-field-label">Nickname <span style="color:oklch(0.68 0.18 25)">*</span></label>
+                <input type="text" class="form-control <%= errors.nickname ? 'is-invalid' : '' %>"
+                       id="nickname" name="nickname" value="<%= values.nickname %>"
+                       minlength="<%= nicknameMin %>" maxlength="<%= nicknameMax %>" required autofocus>
+                <% if (errors.nickname) { %>
+                  <div class="invalid-feedback"><%= errors.nickname %></div>
+                <% } else { %>
+                  <span class="bz-art-hint" style="margin-top:4px">Týmto menom sa bude prihlasovať. Len písmená bez diakritiky, čísla, _ a -.</span>
+                <% } %>
+              </div>
+
+              <div style="margin-bottom:14px">
+                <label for="email" class="bz-art-field-label">Email <span style="color:oklch(0.68 0.18 25)">*</span></label>
+                <input type="email" class="form-control <%= errors.email ? 'is-invalid' : '' %>"
+                       id="email" name="email" value="<%= values.email %>" maxlength="255" required>
+                <% if (errors.email) { %>
+                  <div class="invalid-feedback"><%= errors.email %></div>
+                <% } %>
+              </div>
+
+              <div style="margin-bottom:14px">
+                <label for="role" class="bz-art-field-label">Rola</label>
+                <select class="form-select <%= errors.role ? 'is-invalid' : '' %>" id="role" name="role">
+                  <option value="reader" <%= values.role === 'reader' ? 'selected' : '' %>>Čitateľ — komentuje a píše správy</option>
+                  <option value="editor" <%= values.role === 'editor' ? 'selected' : '' %>>Editor — spravuje obsah</option>
+                  <option value="admin" <%= values.role === 'admin' ? 'selected' : '' %>>Admin — úplný prístup vrátane používateľov a nastavení</option>
+                </select>
+                <% if (errors.role) { %>
+                  <div class="invalid-feedback"><%= errors.role %></div>
+                <% } %>
+              </div>
+
+              <div style="margin-bottom:20px">
+                <label for="password" class="bz-art-field-label">Heslo</label>
+                <input type="text" class="form-control <%= errors.password ? 'is-invalid' : '' %>"
+                       id="password" name="password" autocomplete="off" spellcheck="false" autocapitalize="off"
+                       minlength="<%= minPasswordLength %>" maxlength="<%= maxPasswordLength %>"
+                       placeholder="Nechaj prázdne pre automatické generovanie">
+                <% if (errors.password) { %>
+                  <div class="invalid-feedback"><%= errors.password %></div>
+                <% } else { %>
+                  <span class="bz-art-hint" style="margin-top:4px">Aspoň <%= minPasswordLength %> znakov. Vygenerované heslo sa zobrazí raz, hneď po vytvorení účtu.</span>
+                <% } %>
+              </div>
+
+              <div style="display:flex; gap:8px">
+                <button type="submit" class="bz-art-btn bz-art-btn-accent">
+                  <i class="bi bi-person-plus"></i> Vytvoriť účet
+                </button>
+                <a href="/admin/users" class="bz-art-btn">Zrušiť</a>
+              </div>
+            </form>
+
+          </div>
+        </div>
+
+      </div>
+    </main>
+  </div>
+
+  <%- include('../partials/scripts') %>
+</body>
+</html>
